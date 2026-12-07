@@ -19,8 +19,8 @@
   let { springs, selectedId, basemap, onSelectSpring }: Props = $props();
 
   const VIEW_STORAGE_KEY = "springatlas.map.view";
-  const SOURCE_ID = "springs-source";
-  const DUMMY_LAYER_ID = "springs-cluster-driver";
+  const CLUSTER_RADIUS_PX = 56;
+  const CLUSTER_MAX_ZOOM = 12.5;
 
   const DROPLET_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5z"/></svg>`;
 
@@ -31,12 +31,7 @@
   let isOnline = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
   let tileErrorCount = 0;
 
-  // Кэш видимых HTML-маркеров (кластеры + одиночные родники)
-  const markersOnScreen = new Map<
-    string,
-    { marker: maplibregl.Marker; inner?: HTMLDivElement; isCluster: boolean }
-  >();
-  let springById = new Map<string, SpringDto>();
+  const activeMarkers: { id: string | null; marker: maplibregl.Marker; inner?: HTMLDivElement }[] = [];
 
   function loadSavedView(): { center: [number, number]; zoom: number } {
     try {
@@ -78,67 +73,24 @@
     }
   }
 
-  function buildGeoJson(list: SpringDto[]) {
-    return {
-      type: "FeatureCollection" as const,
-      features: list.map((sp) => ({
-        type: "Feature" as const,
-        id: sp.id,
-        geometry: {
-          type: "Point" as const,
-          coordinates: toMapCoords({ lat: sp.lat, lon: sp.lon }),
-        },
-        properties: {
-          id: sp.id,
-          name: sp.name,
-        },
-      })),
-    };
+  function clearMarkers() {
+    while (activeMarkers.length > 0) {
+      activeMarkers.pop()?.marker.remove();
+    }
   }
 
-  function clearHtmlMarkers() {
-    for (const entry of markersOnScreen.values()) {
-      entry.marker.remove();
-    }
-    markersOnScreen.clear();
+  interface ClusterBucket {
+    items: SpringDto[];
+    x: number;
+    y: number;
+    latSum: number;
+    lonSum: number;
   }
 
-  function ensureClusterSource() {
-    if (!mapInstance || !mapInstance.isStyleLoaded()) return;
-
-    const existing = mapInstance.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-    const data = buildGeoJson(springs);
-
-    if (existing) {
-      existing.setData(data);
-    } else {
-      mapInstance.addSource(SOURCE_ID, {
-        type: "geojson",
-        data,
-        cluster: true,
-        clusterMaxZoom: 13,
-        clusterRadius: 52,
-      });
-    }
-
-    if (!mapInstance.getLayer(DUMMY_LAYER_ID)) {
-      mapInstance.addLayer({
-        id: DUMMY_LAYER_ID,
-        type: "circle",
-        source: SOURCE_ID,
-        paint: {
-          "circle-radius": 1,
-          "circle-opacity": 0,
-        },
-      });
-    }
-
-    updateVisibleMarkers();
-  }
-
-  function createClusterElement(count: number, clusterId: number, coords: [number, number]): HTMLDivElement {
-    const wrap = document.createElement("div");
+  function createClusterElement(bucket: ClusterBucket): HTMLDivElement {
+    const count = bucket.items.length;
     const sizeClass = count >= 50 ? "lg" : count >= 10 ? "md" : "sm";
+    const wrap = document.createElement("div");
     wrap.className = `cluster-marker-wrap ${sizeClass}`;
     wrap.title = `Кластер: ${count} родников (нажмите, чтобы приблизить)`;
 
@@ -147,25 +99,9 @@
     badge.textContent = String(count);
     wrap.appendChild(badge);
 
-    wrap.addEventListener("click", async (ev) => {
+    wrap.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      if (!mapInstance) return;
-      const src = mapInstance.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-      if (!src) return;
-      try {
-        const targetZoom = await src.getClusterExpansionZoom(clusterId);
-        mapInstance.easeTo({
-          center: coords,
-          zoom: Math.min(targetZoom + 0.5, 16),
-          duration: 450,
-        });
-      } catch {
-        mapInstance.easeTo({
-          center: coords,
-          zoom: Math.min(mapInstance.getZoom() + 2, 15),
-          duration: 450,
-        });
-      }
+      fitAllSprings(bucket.items, 14);
     });
 
     return wrap;
@@ -204,58 +140,101 @@
     return { wrap, inner };
   }
 
-  function updateVisibleMarkers() {
-    if (!mapInstance || !mapInstance.getSource(SOURCE_ID) || !mapInstance.isSourceLoaded(SOURCE_ID)) {
+  function renderMarkers() {
+    if (!mapInstance) return;
+    clearMarkers();
+
+    if (springs.length === 0) return;
+
+    const zoom = mapInstance.getZoom();
+    const shouldCluster = zoom <= CLUSTER_MAX_ZOOM;
+    const canvas = mapInstance.getCanvas();
+    const width = canvas.clientWidth || window.innerWidth;
+    const height = canvas.clientHeight || window.innerHeight;
+    const margin = 80;
+
+    if (!shouldCluster) {
+      for (const sp of springs) {
+        const pt = mapInstance.project(toMapCoords({ lat: sp.lat, lon: sp.lon }));
+        if (pt.x < -margin || pt.x > width + margin || pt.y < -margin || pt.y > height + margin) {
+          continue;
+        }
+        const { wrap, inner } = createSpringElement(sp);
+        const marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
+          .setLngLat(toMapCoords({ lat: sp.lat, lon: sp.lon }))
+          .addTo(mapInstance);
+        activeMarkers.push({ id: sp.id, marker, inner });
+      }
       return;
     }
 
-    const features = mapInstance.querySourceFeatures(SOURCE_ID);
-    const seenKeys = new Set<string>();
+    // Быстрая кластеризация в экранных координатах (надёжно работает на любых слоях и офлайн)
+    const buckets: ClusterBucket[] = [];
+    const r2 = CLUSTER_RADIUS_PX * CLUSTER_RADIUS_PX;
 
-    for (const f of features) {
-      if (f.geometry.type !== "Point") continue;
-      const coords = f.geometry.coordinates as [number, number];
-      const props = f.properties ?? {};
+    for (const sp of springs) {
+      const pt = mapInstance.project(toMapCoords({ lat: sp.lat, lon: sp.lon }));
+      if (pt.x < -margin || pt.x > width + margin || pt.y < -margin || pt.y > height + margin) {
+        continue;
+      }
 
-      if (props.cluster) {
-        const clusterId = Number(props.cluster_id);
-        const count = Number(props.point_count);
-        const key = `cluster:${clusterId}:${count}`;
-        if (seenKeys.has(key)) continue;
-        seenKeys.add(key);
+      // Выбранный родник всегда показываем отдельно, не прячем в кластер
+      if (sp.id === selectedId) {
+        buckets.push({
+          items: [sp],
+          x: pt.x,
+          y: pt.y,
+          latSum: sp.lat,
+          lonSum: sp.lon,
+        });
+        continue;
+      }
 
-        if (!markersOnScreen.has(key)) {
-          const el = createClusterElement(count, clusterId, coords);
-          const marker = new maplibregl.Marker({ element: el, anchor: "center" })
-            .setLngLat(coords)
-            .addTo(mapInstance);
-          markersOnScreen.set(key, { marker, isCluster: true });
+      let matched: ClusterBucket | null = null;
+      for (const b of buckets) {
+        if (b.items.length === 1 && b.items[0].id === selectedId) continue;
+        const dx = pt.x - b.x;
+        const dy = pt.y - b.y;
+        if (dx * dx + dy * dy <= r2) {
+          matched = b;
+          break;
         }
+      }
+
+      if (matched) {
+        const n = matched.items.length;
+        matched.x = (matched.x * n + pt.x) / (n + 1);
+        matched.y = (matched.y * n + pt.y) / (n + 1);
+        matched.latSum += sp.lat;
+        matched.lonSum += sp.lon;
+        matched.items.push(sp);
       } else {
-        const id = String(props.id ?? "");
-        const sp = springById.get(id);
-        if (!sp) continue;
-        const key = `spring:${id}`;
-        if (seenKeys.has(key)) continue;
-        seenKeys.add(key);
-
-        const existing = markersOnScreen.get(key);
-        if (!existing) {
-          const { wrap, inner } = createSpringElement(sp);
-          const marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
-            .setLngLat(coords)
-            .addTo(mapInstance);
-          markersOnScreen.set(key, { marker, inner, isCluster: false });
-        } else if (existing.inner) {
-          existing.inner.classList.toggle("selected", id === selectedId);
-        }
+        buckets.push({
+          items: [sp],
+          x: pt.x,
+          y: pt.y,
+          latSum: sp.lat,
+          lonSum: sp.lon,
+        });
       }
     }
 
-    for (const [key, entry] of markersOnScreen.entries()) {
-      if (!seenKeys.has(key)) {
-        entry.marker.remove();
-        markersOnScreen.delete(key);
+    for (const bucket of buckets) {
+      if (bucket.items.length === 1) {
+        const sp = bucket.items[0];
+        const { wrap, inner } = createSpringElement(sp);
+        const marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
+          .setLngLat(toMapCoords({ lat: sp.lat, lon: sp.lon }))
+          .addTo(mapInstance);
+        activeMarkers.push({ id: sp.id, marker, inner });
+      } else {
+        const avgLat = bucket.latSum / bucket.items.length;
+        const avgLon = bucket.lonSum / bucket.items.length;
+        const el = createClusterElement(bucket);
+        const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+          .setLngLat(toMapCoords({ lat: avgLat, lon: avgLon }))
+          .addTo(mapInstance);
+        activeMarkers.push({ id: null, marker });
       }
     }
   }
@@ -264,12 +243,12 @@
     if (!mapInstance) return;
     mapInstance.flyTo({
       center: toMapCoords({ lat: spring.lat, lon: spring.lon }),
-      zoom: Math.max(mapInstance.getZoom(), 14),
+      zoom: Math.max(mapInstance.getZoom(), 13.5),
       duration: 600,
     });
   }
 
-  export function fitAllSprings(list: SpringDto[] = springs) {
+  export function fitAllSprings(list: SpringDto[] = springs, maxZoom = 13.5) {
     if (!mapInstance || list.length === 0) return;
 
     if (list.length === 1) {
@@ -287,28 +266,17 @@
 
     mapInstance.fitBounds(bounds, {
       padding: { top: 96, bottom: 56, left: leftPad, right: rightPad },
-      maxZoom: 14,
+      maxZoom,
       duration: 650,
     });
   }
 
-  // Реактивное обновление GeoJSON при изменении списка родников
+  // Перерисовка маркеров при изменении списка родников или выбранного ID
   $effect(() => {
-    const list = springs;
-    springById = new Map(list.map((s) => [s.id, s]));
-    if (mapInstance && mapInstance.isStyleLoaded()) {
-      clearHtmlMarkers();
-      ensureClusterSource();
-    }
-  });
-
-  // Реактивная подсветка выбранного маркера
-  $effect(() => {
-    const sel = selectedId;
-    for (const [key, entry] of markersOnScreen.entries()) {
-      if (!entry.isCluster && entry.inner) {
-        entry.inner.classList.toggle("selected", key === `spring:${sel}`);
-      }
+    void springs;
+    void selectedId;
+    if (mapInstance) {
+      renderMarkers();
     }
   });
 
@@ -319,7 +287,6 @@
       currentBasemap = nextBasemap;
       tileErrorCount = 0;
       mapStatus = isOnline ? "loading" : "offline";
-      clearHtmlMarkers();
       mapInstance.setStyle(getBasemapStyle(nextBasemap));
     }
   });
@@ -359,28 +326,18 @@
       map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
       map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
-      map.on("style.load", () => {
-        ensureClusterSource();
-      });
-
       map.on("load", () => {
         if (isOnline) mapStatus = "ready";
-        ensureClusterSource();
-      });
-
-      map.on("render", () => {
-        updateVisibleMarkers();
-      });
-
-      map.on("sourcedata", (e) => {
-        if (e.sourceId === SOURCE_ID && e.isSourceLoaded) {
-          updateVisibleMarkers();
-        }
+        renderMarkers();
       });
 
       map.on("moveend", () => {
         saveView();
-        updateVisibleMarkers();
+        renderMarkers();
+      });
+
+      map.on("zoomend", () => {
+        renderMarkers();
       });
 
       map.on("idle", () => {
@@ -398,6 +355,7 @@
       });
 
       mapInstance = map;
+      renderMarkers();
     } catch (err) {
       console.error("[SpringMap init error]", err);
       mapStatus = "offline";
@@ -406,7 +364,7 @@
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
-      clearHtmlMarkers();
+      clearMarkers();
       mapInstance?.remove();
       mapInstance = null;
     };

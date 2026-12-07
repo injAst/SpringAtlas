@@ -462,9 +462,10 @@
 
   .tabs {
     display: flex;
+    justify-content: space-between;
     border-bottom: 1px solid var(--border);
     padding: 0 12px;
-    gap: 4px;
+    gap: 2px;
     flex-shrink: 0;
   }
 
@@ -472,9 +473,9 @@
     border: none;
     background: transparent;
     color: var(--text-muted);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
-    padding: 9px 8px;
+    padding: 9px 5px;
     border-bottom: 2px solid transparent;
     cursor: pointer;
     white-space: nowrap;
