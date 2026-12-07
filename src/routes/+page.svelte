@@ -1,88 +1,46 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import * as maplibregl from "maplibre-gl";
-  import "maplibre-gl/dist/maplibre-gl.css";
 
   import Gallery from "../components/Gallery.svelte";
   import Sidebar from "../components/Sidebar.svelte";
   import SpringCard from "../components/SpringCard.svelte";
   import Toast from "../components/Toast.svelte";
-  import { BIRSK_CENTER, DEFAULT_ZOOM, toMapCoords } from "../map/coords";
-  import { BASEMAPS, getBasemapStyle, type BasemapId } from "../map/styles";
+  import SpringMap from "../map/SpringMap.svelte";
+  import { BASEMAPS, type BasemapId } from "../map/styles";
   import type { SpringDto } from "../stores/api";
-  import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
+  import { springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
   import "../styles/app.css";
 
-  let mapContainer: HTMLDivElement;
-  let mapInstance: maplibregl.Map | null = null;
+  const BASEMAP_STORAGE_KEY = "springatlas.map.basemap";
+
+  let springMap: SpringMap;
   let activeBasemap: BasemapId = $state("osm");
-  let mapStatus: "loading" | "ready" | "error" = $state("loading");
-  let mapErrorMessage = $state("");
-
-  const markerMap = new Map<string, { marker: maplibregl.Marker; inner: HTMLDivElement }>();
-
-  const DROPLET_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5z"/></svg>`;
 
   function switchBasemap(id: BasemapId) {
-    if (activeBasemap === id || !mapInstance) return;
     activeBasemap = id;
-    mapStatus = "loading";
-    mapErrorMessage = "";
-    mapInstance.setStyle(getBasemapStyle(id));
-  }
-
-  function syncMarkers(list: SpringDto[]) {
-    if (!mapInstance) return;
-
-    for (const { marker } of markerMap.values()) {
-      marker.remove();
-    }
-    markerMap.clear();
-
-    for (const sp of list) {
-      const wrap = document.createElement("div");
-      wrap.className = "spring-marker-wrap";
-      wrap.title = `${sp.name}${sp.district ? ` · ${sp.district}` : ""}`;
-
-      const tone = getSanitaryTone(sp.sanitary_state);
-      const inner = document.createElement("div");
-      inner.className = `spring-marker status-${tone}`;
-      if (springsStore.selectedId === sp.id) {
-        inner.classList.add("selected");
-      }
-
-      const photoUrl = springsStore.resolvePhotoUrl(sp.cover_photo_file, true);
-      if (photoUrl) {
-        inner.style.backgroundImage = `url("${photoUrl}")`;
-      } else {
-        inner.innerHTML = DROPLET_SVG;
-      }
-
-      wrap.appendChild(inner);
-
-      wrap.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        handleSelectSpring(sp);
-      });
-
-      const marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
-        .setLngLat(toMapCoords({ lat: sp.lat, lon: sp.lon }))
-        .addTo(mapInstance);
-
-      markerMap.set(sp.id, { marker, inner });
+    try {
+      localStorage.setItem(BASEMAP_STORAGE_KEY, id);
+    } catch {
+      // ignore storage errors
     }
   }
 
-  function handleSelectSpring(spring: SpringDto) {
+  function handleSelectFromList(spring: SpringDto) {
     springsStore.selectSpring(spring.id);
-    if (mapInstance) {
-      mapInstance.flyTo({
-        center: toMapCoords({ lat: spring.lat, lon: spring.lon }),
-        zoom: Math.max(mapInstance.getZoom(), 13),
-        duration: 600,
-      });
+    springMap?.flyToSpring(spring);
+  }
+
+  function handleSelectFromMap(spring: SpringDto) {
+    springsStore.selectSpring(spring.id);
+  }
+
+  function handleFitAll() {
+    if (springsStore.springs.length === 0) {
+      uiStore.pushToast("Нет родников для отображения на карте", "info");
+      return;
     }
+    springMap?.fitAllSprings(springsStore.springs);
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -102,77 +60,29 @@
     }
   }
 
-  // Реактивная синхронизация маркеров при изменении отфильтрованного списка
-  $effect(() => {
-    const list = springsStore.springs;
-    if (mapInstance) {
-      syncMarkers(list);
-    }
-  });
-
-  // Реактивная подсветка выбранного маркера
-  $effect(() => {
-    const selectedId = springsStore.selectedId;
-    for (const [id, entry] of markerMap.entries()) {
-      entry.inner.classList.toggle("selected", id === selectedId);
-    }
-  });
-
   onMount(() => {
-    springsStore.init();
-
     try {
-      const map = new maplibregl.Map({
-        container: mapContainer,
-        style: getBasemapStyle(activeBasemap),
-        center: toMapCoords(BIRSK_CENTER),
-        zoom: DEFAULT_ZOOM,
-      });
-
-      map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
-      map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-
-      map.on("load", () => {
-        mapStatus = "ready";
-        mapErrorMessage = "";
-        syncMarkers(springsStore.springs);
-      });
-
-      map.on("idle", () => {
-        if (mapStatus === "loading") {
-          mapStatus = "ready";
-          mapErrorMessage = "";
-        }
-      });
-
-      map.on("error", (e) => {
-        console.error("[MapLibre error]", e?.error ?? e);
-        if (mapStatus === "loading") {
-          mapStatus = "error";
-          mapErrorMessage =
-            "Карта недоступна без интернета. Список родников, поиск и паспорта продолжают работать.";
-        }
-      });
-
-      mapInstance = map;
-    } catch (err) {
-      mapStatus = "error";
-      mapErrorMessage = err instanceof Error ? err.message : String(err);
+      const savedBm = localStorage.getItem(BASEMAP_STORAGE_KEY) as BasemapId | null;
+      if (savedBm && BASEMAPS.some((b) => b.id === savedBm)) {
+        activeBasemap = savedBm;
+      }
+    } catch {
+      // ignore
     }
-
-    return () => {
-      for (const { marker } of markerMap.values()) marker.remove();
-      markerMap.clear();
-      mapInstance?.remove();
-      mapInstance = null;
-    };
+    springsStore.init();
   });
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 
 <div class="app-shell">
-  <div class="map-canvas" bind:this={mapContainer}></div>
+  <SpringMap
+    bind:this={springMap}
+    springs={springsStore.springs}
+    selectedId={springsStore.selectedId}
+    basemap={activeBasemap}
+    onSelectSpring={handleSelectFromMap}
+  />
 
   <header class="topbar">
     <div class="topbar-left">
@@ -202,6 +112,21 @@
           <span class="admin-badge">Режим редактирования</span>
         {/if}
       </div>
+
+      <button
+        type="button"
+        class="fit-btn"
+        title="Показать все отфильтрованные родники на карте"
+        onclick={handleFitAll}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="15 3 21 3 21 9" />
+          <polyline points="9 21 3 21 3 15" />
+          <line x1="21" y1="3" x2="14" y2="10" />
+          <line x1="3" y1="21" x2="10" y2="14" />
+        </svg>
+        <span>Показать все</span>
+      </button>
     </div>
 
     <div class="topbar-right">
@@ -229,18 +154,10 @@
   </header>
 
   {#if uiStore.sidebarOpen}
-    <Sidebar onSelectSpring={handleSelectSpring} />
+    <Sidebar onSelectSpring={handleSelectFromList} />
   {/if}
 
   <SpringCard />
-
-  {#if mapStatus === "error"}
-    <div class="offline-banner">
-      <strong>Офлайн-режим карты</strong>
-      <span>{mapErrorMessage}</span>
-    </div>
-  {/if}
-
   <Gallery />
   <Toast />
 </div>
@@ -251,11 +168,6 @@
     width: 100vw;
     height: 100vh;
     overflow: hidden;
-  }
-
-  .map-canvas {
-    width: 100%;
-    height: 100%;
   }
 
   .topbar {
@@ -332,6 +244,27 @@
     color: var(--status-warn);
   }
 
+  .fit-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .fit-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
   .basemap-switcher {
     display: inline-flex;
     align-items: center;
@@ -379,28 +312,5 @@
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
-  }
-
-  .offline-banner {
-    position: absolute;
-    bottom: 18px;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 10px 16px;
-    border-radius: var(--radius-md);
-    background: var(--surface-solid);
-    border: 1px solid var(--border-strong);
-    box-shadow: var(--shadow-md);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 12.5px;
-    text-align: center;
-    z-index: 18;
-    max-width: min(460px, calc(100vw - 32px));
-  }
-
-  .offline-banner span {
-    color: var(--text-muted);
   }
 </style>

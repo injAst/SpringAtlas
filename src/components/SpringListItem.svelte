@@ -10,11 +10,19 @@
 
   let { spring, selected = false, onSelect }: Props = $props();
 
+  let itemEl: HTMLButtonElement | null = null;
   let thumbUrl = $derived(springsStore.resolvePhotoUrl(spring.cover_photo_file, true));
   let tone = $derived(getSanitaryTone(spring.sanitary_state));
+
+  $effect(() => {
+    if (selected && itemEl) {
+      itemEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  });
 </script>
 
 <button
+  bind:this={itemEl}
   type="button"
   class="spring-item"
   class:selected
