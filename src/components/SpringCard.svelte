@@ -1,11 +1,98 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { adminStore } from "../stores/admin.svelte";
+  import { addMeasurement, deleteMeasurement, deleteSpring } from "../stores/api";
   import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
   import Skeleton from "./Skeleton.svelte";
 
   type TabId = "overview" | "specs" | "measurements" | "route";
   let activeTab = $state<TabId>("overview");
+  let confirmDelete = $state(false);
+  let deleting = $state(false);
+
+  // Поля формы добавления замера
+  let showAddMeasurement = $state(false);
+  let mDate = $state(new Date().toISOString().slice(0, 10));
+  let mParam = $state("temp_c");
+  let mValue = $state("");
+  let mUnit = $state("°C");
+  let mMethod = $state("полевой прибор");
+  let mAuthor = $state("");
+  let mSaving = $state(false);
+
+  const PARAM_UNITS: Record<string, string> = {
+    temp_c: "°C",
+    ph: "pH",
+    ec_us: "мкСм/см",
+    debit_lps: "л/с",
+    nitrate_mgl: "мг/л",
+    hardness: "°Ж",
+    tds_mgl: "мг/л",
+  };
+
+  function handleParamChange() {
+    mUnit = PARAM_UNITS[mParam] ?? "";
+  }
+
+  async function handleAddMeasurement(e: SubmitEvent) {
+    e.preventDefault();
+    if (!spring) return;
+    const num = Number(mValue.replace(",", "."));
+    if (!Number.isFinite(num)) {
+      uiStore.pushToast("Введите корректное числовое значение замера", "error");
+      return;
+    }
+    mSaving = true;
+    try {
+      await addMeasurement(spring.id, {
+        measured_at: mDate,
+        parameter: mParam,
+        value: num,
+        unit: mUnit,
+        method: mMethod,
+        author: mAuthor,
+      });
+      mValue = "";
+      showAddMeasurement = false;
+      await springsStore.selectSpring(spring.id);
+      await springsStore.loadSprings();
+      uiStore.pushToast("Замер добавлен", "success");
+    } catch (err) {
+      uiStore.pushToast(`Ошибка добавления замера: ${err}`, "error");
+    } finally {
+      mSaving = false;
+    }
+  }
+
+  async function handleDeleteMeasurement(id: string) {
+    if (!spring) return;
+    try {
+      await deleteMeasurement(id);
+      await springsStore.selectSpring(spring.id);
+      await springsStore.loadSprings();
+      uiStore.pushToast("Замер удалён", "info");
+    } catch (err) {
+      uiStore.pushToast(`Ошибка удаления замера: ${err}`, "error");
+    }
+  }
+
+  async function handleDeleteSpring() {
+    if (!spring) return;
+    deleting = true;
+    try {
+      const deletedName = spring.name;
+      await deleteSpring(spring.id);
+      confirmDelete = false;
+      springsStore.clearSelection();
+      await springsStore.loadSprings();
+      uiStore.pushToast(`Родник «${deletedName}» скрыт (мягкое удаление)`, "info");
+    } catch (err) {
+      uiStore.pushToast(`Ошибка удаления: ${err}`, "error");
+    } finally {
+      deleting = false;
+    }
+  }
 
   let full = $derived(springsStore.selectedFull);
   let spring = $derived(full?.spring ?? null);
@@ -21,6 +108,8 @@
   $effect(() => {
     if (springsStore.selectedId) {
       activeTab = "overview";
+      confirmDelete = false;
+      showAddMeasurement = false;
     }
   });
 
@@ -67,7 +156,7 @@
   }
 </script>
 
-{#if springsStore.selectedId}
+{#if springsStore.selectedId && !adminStore.formOpen}
   <section class="spring-card" aria-label="Паспорт родника">
     {#if springsStore.loadingDetails || !spring}
       <div class="card-loading">
@@ -248,6 +337,42 @@
             </div>
           </dl>
         {:else if activeTab === "measurements"}
+          {#if adminStore.authenticated}
+            <div class="m-admin-bar">
+              <button
+                type="button"
+                class="m-add-btn"
+                onclick={() => (showAddMeasurement = !showAddMeasurement)}
+              >
+                {showAddMeasurement ? "Скрыть форму" : "+ Добавить замер"}
+              </button>
+            </div>
+
+            {#if showAddMeasurement}
+              <form class="m-form" onsubmit={handleAddMeasurement}>
+                <div class="m-form-grid">
+                  <input type="date" bind:value={mDate} required />
+                  <select bind:value={mParam} onchange={handleParamChange}>
+                    {#each Object.entries(PARAM_LABELS) as [code, label] (code)}
+                      <option value={code}>{label}</option>
+                    {/each}
+                  </select>
+                </div>
+                <div class="m-form-grid">
+                  <input type="text" bind:value={mValue} placeholder="Значение (напр. 6.5)" required />
+                  <input type="text" bind:value={mUnit} placeholder="Ед. изм." required />
+                </div>
+                <div class="m-form-grid">
+                  <input type="text" bind:value={mMethod} placeholder="Метод" />
+                  <input type="text" bind:value={mAuthor} placeholder="Автор" />
+                </div>
+                <button type="submit" class="btn-primary m-submit" disabled={mSaving}>
+                  {mSaving ? "Сохранение…" : "Сохранить замер"}
+                </button>
+              </form>
+            {/if}
+          {/if}
+
           {#if measurements.length === 0}
             <p class="muted-note">Гидрологические замеры для этого родника пока не внесены.</p>
           {:else}
@@ -257,6 +382,9 @@
                   <th>Дата</th>
                   <th>Показатель</th>
                   <th>Значение</th>
+                  {#if adminStore.authenticated}
+                    <th></th>
+                  {/if}
                 </tr>
               </thead>
               <tbody>
@@ -268,6 +396,18 @@
                       <strong>{m.value}</strong>
                       <span>{m.unit}</span>
                     </td>
+                    {#if adminStore.authenticated}
+                      <td class="del-cell">
+                        <button
+                          type="button"
+                          class="del-x"
+                          title="Удалить замер"
+                          onclick={() => handleDeleteMeasurement(m.id)}
+                        >
+                          ×
+                        </button>
+                      </td>
+                    {/if}
                   </tr>
                 {/each}
               </tbody>
@@ -285,6 +425,31 @@
           </p>
         {/if}
       </div>
+
+      {#if adminStore.authenticated && full}
+        <div class="admin-card-bar">
+          {#if confirmDelete}
+            <span class="confirm-text">Удалить родник?</span>
+            <button type="button" class="btn-danger" disabled={deleting} onclick={handleDeleteSpring}>
+              {deleting ? "…" : "Да, скрыть"}
+            </button>
+            <button type="button" class="btn-secondary-sm" onclick={() => (confirmDelete = false)}>
+              Отмена
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="btn-secondary-sm"
+              onclick={() => adminStore.openEditForm(full)}
+            >
+              Редактировать
+            </button>
+            <button type="button" class="btn-danger-outline" onclick={() => (confirmDelete = true)}>
+              Удалить
+            </button>
+          {/if}
+        </div>
+      {/if}
 
       <footer class="card-actions">
         <button type="button" class="btn-secondary" onclick={copyCoords}>
@@ -674,5 +839,109 @@
 
   .btn-primary:hover {
     background: var(--accent-hover);
+  }
+
+  .m-admin-bar {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .m-add-btn {
+    border: 1px solid var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .m-form {
+    padding: 10px;
+    border-radius: var(--radius-md);
+    background: var(--surface-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .m-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .m-form input,
+  .m-form select {
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    font-size: 12px;
+  }
+
+  .m-submit {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+
+  .del-cell {
+    width: 24px;
+    text-align: right;
+  }
+
+  .del-x {
+    border: none;
+    background: transparent;
+    color: var(--status-danger);
+    font-size: 16px;
+    cursor: pointer;
+    padding: 0 4px;
+  }
+
+  .admin-card-bar {
+    padding: 9px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-muted);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .confirm-text {
+    margin-right: auto;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--status-danger);
+  }
+
+  .btn-secondary-sm,
+  .btn-danger,
+  .btn-danger-outline {
+    padding: 6px 11px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn-secondary-sm {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--text);
+  }
+
+  .btn-danger-outline {
+    border: 1px solid rgba(220, 38, 38, 0.35);
+    background: var(--surface-solid);
+    color: var(--status-danger);
+  }
+
+  .btn-danger {
+    border: 1px solid transparent;
+    background: var(--status-danger);
+    color: #ffffff;
   }
 </style>

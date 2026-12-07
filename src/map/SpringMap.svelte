@@ -4,6 +4,7 @@
   import "maplibre-gl/dist/maplibre-gl.css";
 
   import type { SpringDto } from "../stores/api";
+  import { adminStore } from "../stores/admin.svelte";
   import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
   import { BIRSK_CENTER, DEFAULT_ZOOM, toMapCoords } from "./coords";
@@ -32,6 +33,7 @@
   let tileErrorCount = 0;
 
   const activeMarkers: { id: string | null; marker: maplibregl.Marker; inner?: HTMLDivElement }[] = [];
+  let draftMarker: maplibregl.Marker | null = null;
 
   function loadSavedView(): { center: [number, number]; zoom: number } {
     try {
@@ -291,6 +293,41 @@
     }
   });
 
+  // Перетаскиваемый маркер при создании/редактировании родника
+  $effect(() => {
+    const coords = adminStore.draftCoords;
+    const active = adminStore.formOpen && coords !== null;
+    if (!mapInstance) return;
+
+    if (!active) {
+      if (draftMarker) {
+        draftMarker.remove();
+        draftMarker = null;
+      }
+      return;
+    }
+
+    if (!draftMarker) {
+      draftMarker = new maplibregl.Marker({ color: "#f59e0b", draggable: true })
+        .setLngLat(toMapCoords(coords!))
+        .addTo(mapInstance);
+      draftMarker.on("dragend", () => {
+        if (!draftMarker) return;
+        const pos = draftMarker.getLngLat();
+        adminStore.updateDraftCoords(pos.lat, pos.lng);
+      });
+    } else {
+      draftMarker.setLngLat(toMapCoords(coords!));
+    }
+  });
+
+  // Курсор-прицел в режиме выбора точки на карте
+  $effect(() => {
+    if (!mapInstance) return;
+    const canvas = mapInstance.getCanvas();
+    canvas.style.cursor = adminStore.pickingLocation ? "crosshair" : "";
+  });
+
   onMount(() => {
     const saved = loadSavedView();
     currentBasemap = basemap;
@@ -346,6 +383,12 @@
         }
       });
 
+      map.on("click", (e) => {
+        if (adminStore.pickingLocation) {
+          adminStore.setPickedLocation(e.lngLat.lat, e.lngLat.lng);
+        }
+      });
+
       map.on("error", (e) => {
         console.warn("[MapLibre tile/style error]", e?.error ?? e);
         tileErrorCount += 1;
@@ -365,6 +408,8 @@
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       clearMarkers();
+      draftMarker?.remove();
+      draftMarker = null;
       mapInstance?.remove();
       mapInstance = null;
     };

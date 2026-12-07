@@ -101,3 +101,115 @@ export async function getMeasurements(springId: string): Promise<MeasurementDto[
 export async function getAppDirs(): Promise<AppDirsDto> {
   return invoke<AppDirsDto>("get_app_dirs");
 }
+
+// --- Stage 4: Admin & Mutations ---
+
+export interface AdminStatusDto {
+  has_password: boolean;
+  authenticated: boolean;
+}
+
+export interface SpringInput {
+  name: string;
+  alt_names: string;
+  lat: number;
+  lon: number;
+  district: string;
+  nearest_settlement: string;
+  spring_type: string;
+  description: string;
+  captage: string;
+  sanitary_state: string;
+  usage: string;
+  seasonality: string;
+  threats: string;
+  source: string;
+  survey_date: string | null;
+  tags: string;
+}
+
+export interface MeasurementInput {
+  measured_at: string;
+  parameter: string;
+  value: number;
+  unit: string;
+  method: string;
+  author: string;
+}
+
+export interface GpsCoords {
+  lat: number;
+  lon: number;
+}
+
+export interface AddedPhotoDto {
+  photo: PhotoDto;
+  gps: GpsCoords | null;
+}
+
+export async function adminCheck(): Promise<AdminStatusDto> {
+  return invoke<AdminStatusDto>("admin_check");
+}
+
+export async function adminSetPassword(password: string): Promise<AdminStatusDto> {
+  return invoke<AdminStatusDto>("admin_set_password", { password });
+}
+
+export async function adminLogin(password: string): Promise<AdminStatusDto> {
+  return invoke<AdminStatusDto>("admin_login", { password });
+}
+
+export async function adminLogout(): Promise<AdminStatusDto> {
+  return invoke<AdminStatusDto>("admin_logout");
+}
+
+export async function backupNow(): Promise<string> {
+  return invoke<string>("backup_now");
+}
+
+export async function createSpring(input: SpringInput): Promise<SpringFullDto> {
+  return invoke<SpringFullDto>("create_spring", { input });
+}
+
+export async function updateSpring(id: string, input: SpringInput): Promise<SpringFullDto> {
+  return invoke<SpringFullDto>("update_spring", { id, input });
+}
+
+export async function deleteSpring(id: string): Promise<void> {
+  return invoke<void>("delete_spring", { id });
+}
+
+export async function addMeasurement(
+  springId: string,
+  input: MeasurementInput
+): Promise<MeasurementDto> {
+  return invoke<MeasurementDto>("add_measurement", { springId, input });
+}
+
+export async function deleteMeasurement(id: string): Promise<void> {
+  return invoke<void>("delete_measurement", { id });
+}
+
+export async function extractPhotoGps(filePath: string): Promise<GpsCoords | null> {
+  return invoke<GpsCoords | null>("extract_photo_gps", { filePath });
+}
+
+export async function addPhoto(
+  springId: string,
+  filePath: string,
+  caption = ""
+): Promise<AddedPhotoDto> {
+  return invoke<AddedPhotoDto>("add_photo", { springId, filePath, caption });
+}
+
+export async function removePhoto(photoId: string): Promise<void> {
+  return invoke<void>("remove_photo", { photoId });
+}
+
+export async function setCoverPhoto(springId: string, photoId: string): Promise<void> {
+  return invoke<void>("set_cover_photo", { springId, photoId });
+}
+
+export async function reorderPhotos(springId: string, orderedPhotoIds: string[]): Promise<void> {
+  return invoke<void>("reorder_photos", { springId, orderedPhotoIds });
+}
