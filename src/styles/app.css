@@ -1,0 +1,58 @@
+:root {
+  --bg: #f4f7f9;
+  --surface: rgba(255, 255, 255, 0.94);
+  --text: #0f172a;
+  --text-muted: #475569;
+  --accent: #0e7490;
+  --accent-bright: #14b8a6;
+  --border: rgba(15, 23, 42, 0.12);
+  --shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Обёртка маркера для MapLibre (позиционированием управляет MapLibre через transform) */
+.spring-marker-wrap {
+  width: 52px;
+  height: 52px;
+  cursor: pointer;
+}
+
+/* Круглый маркер родника («кругляшка») */
+.spring-marker {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  background-color: var(--accent);
+  background-size: cover;
+  background-position: center;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.spring-marker-wrap:hover .spring-marker {
+  transform: scale(1.1);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+
+.spring-marker.selected {
+  border-color: var(--accent-bright);
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.32), 0 4px 14px rgba(0, 0, 0, 0.4);
+}
