@@ -71,6 +71,7 @@ pub fn run() {
             commands::springs::get_photos,
             commands::springs::get_measurements,
             commands::springs::get_app_dirs,
+            commands::springs::get_app_stats,
             commands::admin::admin_check,
             commands::admin::admin_set_password,
             commands::admin::admin_login,

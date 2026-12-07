@@ -164,3 +164,124 @@ textarea {
   transform: scale(1.1);
   box-shadow: 0 6px 18px rgba(14, 116, 144, 0.52);
 }
+
+/* Печатная вёрстка А4 для PDF-паспорта родника */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .app-shell > :not(.print-passport) {
+    display: none !important;
+  }
+
+  .print-passport {
+    display: block !important;
+    font-family: "Manrope", "Segoe UI", sans-serif;
+    color: #0f172a;
+    line-height: 1.5;
+  }
+
+  .pp-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    border-bottom: 2px solid #0e7490;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .pp-eyebrow {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #0e7490;
+    font-weight: 700;
+  }
+
+  .pp-header h1 {
+    margin: 4px 0 2px;
+    font-size: 22px;
+  }
+
+  .pp-alt,
+  .pp-loc {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: #475569;
+  }
+
+  .pp-coords {
+    text-align: right;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .pp-coords code {
+    font-family: Consolas, monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: #0e7490;
+  }
+
+  .pp-cover {
+    width: 100%;
+    max-height: 220px;
+    object-fit: cover;
+    border-radius: 10px;
+    margin-bottom: 14px;
+  }
+
+  .pp-section {
+    margin-bottom: 14px;
+    page-break-inside: avoid;
+  }
+
+  .pp-section h2 {
+    font-size: 14px;
+    margin: 0 0 6px;
+    color: #0e7490;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 3px;
+  }
+
+  .pp-threats {
+    padding: 8px 10px;
+    border-left: 3px solid #dc2626;
+    background: #fef2f2;
+    color: #991b1b;
+    font-size: 12.5px;
+  }
+
+  .pp-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  .pp-table th,
+  .pp-table td {
+    border: 1px solid #cbd5e1;
+    padding: 5px 8px;
+    text-align: left;
+  }
+
+  .pp-table th {
+    background: #f1f5f9;
+    font-weight: 700;
+    color: #334155;
+  }
+}

@@ -11,12 +11,51 @@ export interface ToastItem {
 class UiStore {
   sidebarOpen = $state(true);
   adminMode = $state(false);
+  theme = $state<"light" | "dark">("light");
+  aboutOpen = $state(false);
+  welcomeOpen = $state(false);
   toasts = $state<ToastItem[]>([]);
   lightboxOpen = $state(false);
   lightboxPhotos = $state<PhotoDto[]>([]);
   lightboxIndex = $state(0);
 
   private nextToastId = 1;
+
+  initTheme() {
+    try {
+      const saved = localStorage.getItem("springatlas.theme");
+      if (saved === "dark" || saved === "light") {
+        this.theme = saved;
+      }
+      document.documentElement.dataset.theme = this.theme;
+
+      const seenWelcome = localStorage.getItem("springatlas.welcome.seen");
+      if (!seenWelcome) {
+        this.welcomeOpen = true;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  toggleTheme() {
+    this.theme = this.theme === "dark" ? "light" : "dark";
+    try {
+      document.documentElement.dataset.theme = this.theme;
+      localStorage.setItem("springatlas.theme", this.theme);
+    } catch {
+      // ignore
+    }
+  }
+
+  dismissWelcome() {
+    this.welcomeOpen = false;
+    try {
+      localStorage.setItem("springatlas.welcome.seen", "1");
+    } catch {
+      // ignore
+    }
+  }
 
   toggleSidebar() {
     this.sidebarOpen = !this.sidebarOpen;

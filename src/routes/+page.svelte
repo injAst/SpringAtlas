@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import AboutModal from "../components/AboutModal.svelte";
   import AdminForm from "../components/AdminForm.svelte";
   import AdminLoginModal from "../components/AdminLoginModal.svelte";
   import DataPacksModal from "../components/DataPacksModal.svelte";
@@ -8,10 +9,11 @@
   import Sidebar from "../components/Sidebar.svelte";
   import SpringCard from "../components/SpringCard.svelte";
   import Toast from "../components/Toast.svelte";
+  import WelcomeModal from "../components/WelcomeModal.svelte";
   import SpringMap from "../map/SpringMap.svelte";
   import { BASEMAPS, type BasemapId } from "../map/styles";
   import { adminStore } from "../stores/admin.svelte";
-  import type { SpringDto } from "../stores/api";
+  import { getAppStats, type AppStatsDto, type SpringDto } from "../stores/api";
   import { springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
   import "../styles/app.css";
@@ -21,6 +23,15 @@
   let springMap: SpringMap;
   let activeBasemap: BasemapId = $state("osm");
   let packsModalOpen = $state(false);
+  let stats = $state<AppStatsDto | null>(null);
+
+  async function refreshStats() {
+    try {
+      stats = await getAppStats();
+    } catch {
+      // ignore outside Tauri
+    }
+  }
 
   function switchBasemap(id: BasemapId) {
     activeBasemap = id;
@@ -61,7 +72,11 @@
     }
 
     if (e.key === "Escape") {
-      if (packsModalOpen) {
+      if (uiStore.welcomeOpen) {
+        uiStore.dismissWelcome();
+      } else if (uiStore.aboutOpen) {
+        uiStore.aboutOpen = false;
+      } else if (packsModalOpen) {
         packsModalOpen = false;
       } else if (adminStore.loginModalOpen) {
         adminStore.closeLoginModal();
@@ -73,7 +88,13 @@
     }
   }
 
+  $effect(() => {
+    void springsStore.springs;
+    refreshStats();
+  });
+
   onMount(() => {
+    uiStore.initTheme();
     try {
       const savedBm = localStorage.getItem(BASEMAP_STORAGE_KEY) as BasemapId | null;
       if (savedBm && BASEMAPS.some((b) => b.id === savedBm)) {
@@ -84,6 +105,7 @@
     }
     springsStore.init();
     adminStore.check();
+    refreshStats();
   });
 </script>
 
@@ -158,6 +180,30 @@
 
       <button
         type="button"
+        class="icon-btn"
+        aria-label={uiStore.theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+        title={uiStore.theme === "dark" ? "Переключить на светлую тему" : "Переключить на тёмную тему"}
+        onclick={() => uiStore.toggleTheme()}
+      >
+        {#if uiStore.theme === "dark"}
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+          </svg>
+        {:else}
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        {/if}
+      </button>
+
+      <button
+        type="button"
         class="admin-btn"
         title="Импорт / экспорт пакетов данных (.sapx) и таблиц Excel/CSV"
         onclick={() => (packsModalOpen = true)}
@@ -202,9 +248,33 @@
   <SpringCard />
   <AdminForm />
   <AdminLoginModal />
-  <DataPacksModal openModal={packsModalOpen} onClose={() => (packsModalOpen = false)} />
+  <DataPacksModal
+    openModal={packsModalOpen}
+    onClose={() => {
+      packsModalOpen = false;
+      refreshStats();
+    }}
+  />
+  <AboutModal {stats} />
+  <WelcomeModal {stats} onOpenPacks={() => (packsModalOpen = true)} />
   <Gallery />
   <Toast />
+
+  <footer class="status-bar" aria-label="Статусная строка">
+    <span>v{stats?.app_version ?? "0.1.0"}</span>
+    <span class="sep">·</span>
+    <span>схема v{stats?.schema_version ?? 1}</span>
+    <span class="sep">·</span>
+    <span>родников: <strong>{stats?.total_springs ?? springsStore.springs.length}</strong></span>
+    {#if stats?.last_import_at}
+      <span class="sep">·</span>
+      <span>импорт: {stats.last_import_at.slice(0, 10)}</span>
+    {/if}
+    <span class="sep">·</span>
+    <button type="button" class="about-link" onclick={() => (uiStore.aboutOpen = true)}>
+      О программе
+    </button>
+  </footer>
 </div>
 
 <style>
@@ -402,5 +472,43 @@
     padding: 3px 10px;
     border-radius: var(--radius-pill);
     cursor: pointer;
+  }
+
+  .status-bar {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 5px 13px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    backdrop-filter: blur(10px);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    z-index: 14;
+    white-space: nowrap;
+  }
+
+  .status-bar .sep {
+    opacity: 0.45;
+  }
+
+  .about-link {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .about-link:hover {
+    text-decoration: underline;
   }
 </style>

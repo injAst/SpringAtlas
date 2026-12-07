@@ -29,7 +29,6 @@ zip = "2"
 calamine = "0.30"
 csv = "1"
 thiserror = "2"
-dirs = "5"
 
 [profile.release]
 codegen-units = 1
