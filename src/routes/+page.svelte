@@ -1,12 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import AdminForm from "../components/AdminForm.svelte";
+  import AdminLoginModal from "../components/AdminLoginModal.svelte";
   import Gallery from "../components/Gallery.svelte";
   import Sidebar from "../components/Sidebar.svelte";
   import SpringCard from "../components/SpringCard.svelte";
   import Toast from "../components/Toast.svelte";
   import SpringMap from "../map/SpringMap.svelte";
   import { BASEMAPS, type BasemapId } from "../map/styles";
+  import { adminStore } from "../stores/admin.svelte";
   import type { SpringDto } from "../stores/api";
   import { springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
@@ -55,8 +58,14 @@
       return;
     }
 
-    if (e.key === "Escape" && springsStore.selectedId) {
-      springsStore.clearSelection();
+    if (e.key === "Escape") {
+      if (adminStore.loginModalOpen) {
+        adminStore.closeLoginModal();
+      } else if (adminStore.pickingLocation || adminStore.formOpen) {
+        adminStore.cancelCreation();
+      } else if (springsStore.selectedId) {
+        springsStore.clearSelection();
+      }
     }
   }
 
@@ -70,6 +79,7 @@
       // ignore
     }
     springsStore.init();
+    adminStore.check();
   });
 </script>
 
@@ -142,22 +152,43 @@
         {/each}
       </div>
 
-      <button
-        type="button"
-        class="admin-btn"
-        onclick={() =>
-          uiStore.pushToast("Вход администратора будет подключён на Этапе 4", "info")}
-      >
-        Администратор
-      </button>
+      {#if adminStore.authenticated}
+        <button type="button" class="add-spring-btn" onclick={() => adminStore.startCreateFlow()}>
+          + Родник
+        </button>
+        <button
+          type="button"
+          class="admin-btn"
+          title="Создать резервную копию БД (VACUUM INTO)"
+          onclick={() => adminStore.triggerBackup()}
+        >
+          Бэкап
+        </button>
+        <button type="button" class="admin-btn" onclick={() => adminStore.logout()}>
+          Выйти
+        </button>
+      {:else}
+        <button type="button" class="admin-btn" onclick={() => adminStore.openLoginModal()}>
+          Администратор
+        </button>
+      {/if}
     </div>
   </header>
+
+  {#if adminStore.pickingLocation}
+    <div class="pick-banner" role="status">
+      <span>Кликните по карте, чтобы поставить маркер нового родника</span>
+      <button type="button" onclick={() => adminStore.cancelCreation()}>Отмена</button>
+    </div>
+  {/if}
 
   {#if uiStore.sidebarOpen}
     <Sidebar onSelectSpring={handleSelectFromList} />
   {/if}
 
   <SpringCard />
+  <AdminForm />
+  <AdminLoginModal />
   <Gallery />
   <Toast />
 </div>
@@ -312,5 +343,50 @@
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  .add-spring-btn {
+    border: 1px solid transparent;
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 7px 13px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background 0.14s ease;
+  }
+
+  .add-spring-btn:hover {
+    background: var(--accent-hover);
+  }
+
+  .pick-banner {
+    position: absolute;
+    top: calc(var(--header-h) + 22px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 10px 16px;
+    border-radius: var(--radius-pill);
+    background: #0f172a;
+    color: #ffffff;
+    box-shadow: var(--shadow-lg);
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    z-index: 35;
+  }
+
+  .pick-banner button {
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: transparent;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
   }
 </style>

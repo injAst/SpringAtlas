@@ -1,5 +1,7 @@
+pub mod admin;
 pub mod commands;
 pub mod db;
+pub mod photo;
 
 use std::path::PathBuf;
 use tauri::Manager;
@@ -68,6 +70,21 @@ pub fn run() {
             commands::springs::get_photos,
             commands::springs::get_measurements,
             commands::springs::get_app_dirs,
+            commands::admin::admin_check,
+            commands::admin::admin_set_password,
+            commands::admin::admin_login,
+            commands::admin::admin_logout,
+            commands::admin::backup_now,
+            commands::admin::create_spring,
+            commands::admin::update_spring,
+            commands::admin::delete_spring,
+            commands::admin::add_measurement,
+            commands::admin::delete_measurement,
+            commands::photos::extract_photo_gps,
+            commands::photos::add_photo,
+            commands::photos::remove_photo,
+            commands::photos::set_cover_photo,
+            commands::photos::reorder_photos,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

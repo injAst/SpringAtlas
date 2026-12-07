@@ -18,6 +18,7 @@ pub struct AppState {
     pub media_dir: PathBuf,
     pub db_path: PathBuf,
     pub admin_authenticated: Mutex<bool>,
+    pub session_backup_done: Mutex<bool>,
 }
 
 impl AppState {
@@ -93,6 +94,7 @@ pub fn init_app_state(
         media_dir,
         db_path,
         admin_authenticated: Mutex::new(false),
+        session_backup_done: Mutex::new(false),
     })
 }
 
