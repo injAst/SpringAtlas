@@ -1,13 +1,8 @@
-:root {
-  --bg: #f4f7f9;
-  --surface: rgba(255, 255, 255, 0.94);
-  --text: #0f172a;
-  --text-muted: #475569;
-  --accent: #0e7490;
-  --accent-bright: #14b8a6;
-  --border: rgba(15, 23, 42, 0.12);
-  --shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
-}
+@import "@fontsource/manrope/400.css";
+@import "@fontsource/manrope/500.css";
+@import "@fontsource/manrope/600.css";
+@import "@fontsource/manrope/700.css";
+@import "./tokens.css";
 
 *,
 *::before,
@@ -22,37 +17,87 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
   background: var(--bg);
   color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Тонкие скроллбары в панелях */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.32);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.52);
 }
 
 /* Обёртка маркера для MapLibre (позиционированием управляет MapLibre через transform) */
 .spring-marker-wrap {
-  width: 52px;
-  height: 52px;
+  width: 48px;
+  height: 48px;
   cursor: pointer;
 }
 
 /* Круглый маркер родника («кругляшка») */
 .spring-marker {
-  width: 52px;
-  height: 52px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   border: 3px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.35);
   background-color: var(--accent);
   background-size: cover;
   background-position: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.spring-marker.status-good {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--status-good), 0 3px 10px rgba(15, 23, 42, 0.32);
+}
+
+.spring-marker.status-warn {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--status-warn), 0 3px 10px rgba(15, 23, 42, 0.32);
+}
+
+.spring-marker.status-danger {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--status-danger), 0 3px 10px rgba(15, 23, 42, 0.32);
+}
+
 .spring-marker-wrap:hover .spring-marker {
-  transform: scale(1.1);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  transform: scale(1.12);
 }
 
 .spring-marker.selected {
   border-color: var(--accent-bright);
-  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.32), 0 4px 14px rgba(0, 0, 0, 0.4);
+  transform: scale(1.14);
+  box-shadow: 0 0 0 4px var(--accent-ring), 0 6px 16px rgba(15, 23, 42, 0.42);
 }
