@@ -213,3 +213,101 @@ export async function setCoverPhoto(springId: string, photoId: string): Promise<
 export async function reorderPhotos(springId: string, orderedPhotoIds: string[]): Promise<void> {
   return invoke<void>("reorder_photos", { springId, orderedPhotoIds });
 }
+
+// --- Stage 5: Data Packs (.sapx) & Excel/CSV ---
+
+export interface PackCounts {
+  springs: number;
+  photos: number;
+  measurements: number;
+}
+
+export interface PackManifest {
+  format: number;
+  schema_version: number;
+  exported_at: string;
+  author: string;
+  mode: string;
+  since: string | null;
+  counts: PackCounts;
+}
+
+export interface PackExportReport {
+  path: string;
+  manifest: PackManifest;
+  bytes: number;
+}
+
+export interface PackPreviewDto {
+  manifest: PackManifest;
+  added: number;
+  updated: number;
+  deleted: number;
+  skipped: number;
+  sample_added: string[];
+  sample_updated: string[];
+  sample_deleted: string[];
+}
+
+export interface PackApplyReportDto {
+  added: number;
+  updated: number;
+  deleted: number;
+  skipped: number;
+  media_copied: number;
+}
+
+export interface TablePreviewDto {
+  headers: string[];
+  preview_rows: string[][];
+  total_rows: number;
+}
+
+export interface TableImportReportDto {
+  imported: number;
+  skipped: number;
+  photos_attached: number;
+  errors: string[];
+}
+
+export async function exportPack(
+  outputPath: string,
+  mode: "full" | "incremental",
+  since?: string,
+  author?: string
+): Promise<PackExportReport> {
+  return invoke<PackExportReport>("export_pack", {
+    outputPath,
+    mode,
+    since: since ?? null,
+    author: author ?? null,
+  });
+}
+
+export async function previewPack(packPath: string): Promise<PackPreviewDto> {
+  return invoke<PackPreviewDto>("preview_pack", { packPath });
+}
+
+export async function applyPack(packPath: string): Promise<PackApplyReportDto> {
+  return invoke<PackApplyReportDto>("apply_pack", { packPath });
+}
+
+export async function exportCsv(outputPath: string): Promise<number> {
+  return invoke<number>("export_csv", { outputPath });
+}
+
+export async function previewTable(filePath: string): Promise<TablePreviewDto> {
+  return invoke<TablePreviewDto>("preview_table", { filePath });
+}
+
+export async function importTable(
+  filePath: string,
+  mapping: Record<string, string>,
+  photosDir?: string
+): Promise<TableImportReportDto> {
+  return invoke<TableImportReportDto>("import_table", {
+    filePath,
+    mapping,
+    photosDir: photosDir ?? null,
+  });
+}
