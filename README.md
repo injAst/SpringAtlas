@@ -1,7 +1,26 @@
-# Tauri + SvelteKit + TypeScript
+# SpringAtlas
 
-This template should help get you started developing with Tauri, SvelteKit and TypeScript in Vite.
+Desktop-приложение (offline-first) — интерактивный каталог родников на карте **MapLibre GL JS + OpenStreetMap** с локальной базой **SQLite FTS5**, фотогалереей, гидрологическими замерами и обменом пакетами данных `.sapx`.
 
-## Recommended IDE Setup
+## Стек
+- **Оболочка / Бэкенд:** Tauri 2 + Rust (`rusqlite` bundled + FTS5, `argon2`, `image`, `kamadak-exif`, `zip`, `calamine`, `csv`)
+- **Фронтенд:** Svelte 5 + SvelteKit (`adapter-static`) + TypeScript + Vite
+- **Карта:** MapLibre GL JS (OpenStreetMap, OpenTopoMap, Esri Satellite, OpenFreeMap — без API-ключей и лимитов)
 
-[VS Code](https://code.visualstudio.com/) + [Svelte](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer).
+## Команды разработки
+```powershell
+npm.cmd install
+npm.cmd run check        # проверка типов TypeScript и Svelte
+npm.cmd run tauri dev    # запуск desktop-приложения в dev-режиме
+npm.cmd run tauri build  # сборка релизных установщиков (NSIS .exe и MSI)
+```
+
+## Тесты бэкенда
+```powershell
+cd src-tauri
+cargo test
+```
+
+## Документация
+- [USER.md](./USER.md) — руководство пользователя
+- [ADMIN.md](./ADMIN.md) — руководство администратора
