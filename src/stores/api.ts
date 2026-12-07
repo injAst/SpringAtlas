@@ -102,6 +102,19 @@ export async function getAppDirs(): Promise<AppDirsDto> {
   return invoke<AppDirsDto>("get_app_dirs");
 }
 
+export interface AppStatsDto {
+  app_version: string;
+  schema_version: number;
+  total_springs: number;
+  last_import_at: string | null;
+  last_export_at: string | null;
+  app_data_dir: string;
+}
+
+export async function getAppStats(): Promise<AppStatsDto> {
+  return invoke<AppStatsDto>("get_app_stats");
+}
+
 // --- Stage 4: Admin & Mutations ---
 
 export interface AdminStatusDto {

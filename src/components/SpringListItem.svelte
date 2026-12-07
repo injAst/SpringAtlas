@@ -11,6 +11,7 @@
   let { spring, selected = false, onSelect }: Props = $props();
 
   let itemEl: HTMLButtonElement | null = null;
+  let imgBroken = $state(false);
   let thumbUrl = $derived(springsStore.resolvePhotoUrl(spring.cover_photo_file, true));
   let tone = $derived(getSanitaryTone(spring.sanitary_state));
 
@@ -28,9 +29,9 @@
   class:selected
   onclick={() => onSelect(spring)}
 >
-  <div class="thumb" class:has-img={Boolean(thumbUrl)}>
-    {#if thumbUrl}
-      <img src={thumbUrl} alt={spring.name} loading="lazy" />
+  <div class="thumb" class:has-img={Boolean(thumbUrl) && !imgBroken}>
+    {#if thumbUrl && !imgBroken}
+      <img src={thumbUrl} alt={spring.name} loading="lazy" onerror={() => (imgBroken = true)} />
     {:else}
       <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5z" />

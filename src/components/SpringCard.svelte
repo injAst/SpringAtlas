@@ -4,12 +4,14 @@
   import { addMeasurement, deleteMeasurement, deleteSpring } from "../stores/api";
   import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
+  import MeasurementChart from "./MeasurementChart.svelte";
   import Skeleton from "./Skeleton.svelte";
 
   type TabId = "overview" | "specs" | "measurements" | "route";
   let activeTab = $state<TabId>("overview");
   let confirmDelete = $state(false);
   let deleting = $state(false);
+  let coverBroken = $state(false);
 
   // Поля формы добавления замера
   let showAddMeasurement = $state(false);
@@ -110,6 +112,7 @@
       activeTab = "overview";
       confirmDelete = false;
       showAddMeasurement = false;
+      coverBroken = false;
     }
   });
 
@@ -175,13 +178,14 @@
       </div>
     {:else}
       <div class="hero">
-        {#if coverUrl}
+        {#if coverUrl && !coverBroken}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <img
             src={coverUrl}
             alt={spring.name}
             class="hero-img"
+            onerror={() => (coverBroken = true)}
             onclick={() => uiStore.openLightbox(photos, 0)}
           />
         {:else}
@@ -376,6 +380,7 @@
           {#if measurements.length === 0}
             <p class="muted-note">Гидрологические замеры для этого родника пока не внесены.</p>
           {:else}
+            <MeasurementChart {measurements} paramLabels={PARAM_LABELS} />
             <table class="m-table">
               <thead>
                 <tr>
@@ -453,14 +458,84 @@
 
       <footer class="card-actions">
         <button type="button" class="btn-secondary" onclick={copyCoords}>
-          Копировать координаты
+          Координаты
+        </button>
+        <button type="button" class="btn-secondary" onclick={() => window.print()}>
+          Печать / PDF
         </button>
         <button type="button" class="btn-primary" onclick={openInYandexNavigator}>
-          Яндекс.Навигатор
+          Навигатор
         </button>
       </footer>
     {/if}
   </section>
+
+  <!-- Развёрнутый печатный шаблон А4 (виден только в @media print) -->
+  {#if spring}
+    <article class="print-passport" aria-hidden="true">
+      <header class="pp-header">
+        <div>
+          <span class="pp-eyebrow">SpringAtlas · Паспорт родника</span>
+          <h1>{spring.name}</h1>
+          {#if spring.alt_names}
+            <p class="pp-alt">{spring.alt_names}</p>
+          {/if}
+          <p class="pp-loc">
+            {spring.district || "Район не указан"}{spring.nearest_settlement ? ` · ${spring.nearest_settlement}` : ""}
+          </p>
+        </div>
+        <div class="pp-coords">
+          <strong>Координаты WGS-84</strong>
+          <code>{spring.lat.toFixed(6)}, {spring.lon.toFixed(6)}</code>
+        </div>
+      </header>
+
+      {#if coverUrl && !coverBroken}
+        <img src={coverUrl} alt={spring.name} class="pp-cover" />
+      {/if}
+
+      <section class="pp-section">
+        <h2>Описание</h2>
+        <p>{spring.description || "Описание не заполнено."}</p>
+        {#if spring.threats}
+          <p class="pp-threats"><strong>Угрозы и замечания:</strong> {spring.threats}</p>
+        {/if}
+      </section>
+
+      <section class="pp-section">
+        <h2>Характеристики</h2>
+        <table class="pp-table">
+          <tbody>
+            <tr><th>Тип родника</th><td>{spring.spring_type || "—"}</td><th>Обустройство</th><td>{spring.captage || "—"}</td></tr>
+            <tr><th>Санитарное состояние</th><td>{spring.sanitary_state || "—"}</td><th>Сезонность</th><td>{spring.seasonality || "—"}</td></tr>
+            <tr><th>Использование</th><td>{spring.usage || "—"}</td><th>Дата обследования</th><td>{spring.survey_date || "—"}</td></tr>
+            <tr><th>Источник данных</th><td colspan="3">{spring.source || "—"}</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      {#if measurements.length > 0}
+        <section class="pp-section">
+          <h2>История гидрологических замеров</h2>
+          <table class="pp-table">
+            <thead>
+              <tr><th>Дата</th><th>Показатель</th><th>Значение</th><th>Метод / Автор</th></tr>
+            </thead>
+            <tbody>
+              {#each measurements as m (m.id)}
+                <tr>
+                  <td>{m.measured_at}</td>
+                  <td>{formatParam(m.parameter)}</td>
+                  <td><strong>{m.value}</strong> {m.unit}</td>
+                  <td>{[m.method, m.author].filter(Boolean).join(" · ") || "—"}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
+    </article>
+  {/if}
 {/if}
 
 <style>
@@ -670,6 +745,7 @@
     font-size: 13.5px;
     line-height: 1.55;
     color: var(--text-secondary);
+    word-break: break-word;
   }
 
   .alert-box {
@@ -806,8 +882,8 @@
     padding: 12px 14px;
     border-top: 1px solid var(--border);
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 7px;
     background: var(--surface-solid);
   }
 
@@ -943,5 +1019,9 @@
     border: 1px solid transparent;
     background: var(--status-danger);
     color: #ffffff;
+  }
+
+  .print-passport {
+    display: none;
   }
 </style>
