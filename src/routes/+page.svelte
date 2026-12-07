@@ -1,183 +1,212 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { convertFileSrc, invoke } from "@tauri-apps/api/core";
   import * as maplibregl from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
+
+  import Gallery from "../components/Gallery.svelte";
+  import Sidebar from "../components/Sidebar.svelte";
+  import SpringCard from "../components/SpringCard.svelte";
+  import Toast from "../components/Toast.svelte";
   import { BIRSK_CENTER, DEFAULT_ZOOM, toMapCoords } from "../map/coords";
   import { BASEMAPS, getBasemapStyle, type BasemapId } from "../map/styles";
-  import { getSpring, getSprings, type SpringDto } from "../stores/api";
+  import type { SpringDto } from "../stores/api";
+  import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
+  import { uiStore } from "../stores/ui.svelte";
   import "../styles/app.css";
 
   let mapContainer: HTMLDivElement;
   let mapInstance: maplibregl.Map | null = null;
   let activeBasemap: BasemapId = $state("osm");
-  let status: "loading" | "ready" | "error" = $state("loading");
-  let errorMessage = $state("");
-  let springs: SpringDto[] = $state([]);
-  let selectedId = $state<string | null>(null);
-  let lastClickInfo = $state("");
+  let mapStatus: "loading" | "ready" | "error" = $state("loading");
+  let mapErrorMessage = $state("");
+
+  const markerMap = new Map<string, { marker: maplibregl.Marker; inner: HTMLDivElement }>();
+
+  const DROPLET_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5z"/></svg>`;
 
   function switchBasemap(id: BasemapId) {
     if (activeBasemap === id || !mapInstance) return;
     activeBasemap = id;
-    status = "loading";
-    errorMessage = "";
+    mapStatus = "loading";
+    mapErrorMessage = "";
     mapInstance.setStyle(getBasemapStyle(id));
   }
 
-  onMount(() => {
-    const markers: { id: string; marker: maplibregl.Marker; inner: HTMLDivElement }[] = [];
+  function syncMarkers(list: SpringDto[]) {
+    if (!mapInstance) return;
 
-    async function init() {
-      let fallbackPhotoUrl = "";
-      try {
-        const photoPath = await invoke<string>("get_test_photo_path");
-        fallbackPhotoUrl = convertFileSrc(photoPath);
-      } catch (err) {
-        console.warn("Не удалось получить путь к test.jpg через Tauri:", err);
+    for (const { marker } of markerMap.values()) {
+      marker.remove();
+    }
+    markerMap.clear();
+
+    for (const sp of list) {
+      const wrap = document.createElement("div");
+      wrap.className = "spring-marker-wrap";
+      wrap.title = `${sp.name}${sp.district ? ` · ${sp.district}` : ""}`;
+
+      const tone = getSanitaryTone(sp.sanitary_state);
+      const inner = document.createElement("div");
+      inner.className = `spring-marker status-${tone}`;
+      if (springsStore.selectedId === sp.id) {
+        inner.classList.add("selected");
       }
 
-      try {
-        springs = await getSprings();
-      } catch (err) {
-        console.warn("Не удалось загрузить родники из SQLite (возможно, открыто вне Tauri):", err);
-        springs = [];
+      const photoUrl = springsStore.resolvePhotoUrl(sp.cover_photo_file, true);
+      if (photoUrl) {
+        inner.style.backgroundImage = `url("${photoUrl}")`;
+      } else {
+        inner.innerHTML = DROPLET_SVG;
       }
 
-      try {
-        const map = new maplibregl.Map({
-          container: mapContainer,
-          style: getBasemapStyle(activeBasemap),
-          center: toMapCoords(BIRSK_CENTER),
-          zoom: DEFAULT_ZOOM,
-        });
+      wrap.appendChild(inner);
 
-        map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
-        map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+      wrap.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        handleSelectSpring(sp);
+      });
 
-        map.on("load", () => {
-          status = "ready";
-          errorMessage = "";
-        });
+      const marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
+        .setLngLat(toMapCoords({ lat: sp.lat, lon: sp.lon }))
+        .addTo(mapInstance);
 
-        map.on("idle", () => {
-          if (status === "loading") {
-            status = "ready";
-            errorMessage = "";
-          }
-        });
+      markerMap.set(sp.id, { marker, inner });
+    }
+  }
 
-        map.on("error", (e) => {
-          console.error("[MapLibre error]", e?.error ?? e);
-          if (status === "loading") {
-            status = "error";
-            errorMessage =
-              "Не удалось загрузить тайлы карты. Проверьте подключение к интернету или переключите слой.";
-          }
-        });
+  function handleSelectSpring(spring: SpringDto) {
+    springsStore.selectSpring(spring.id);
+    if (mapInstance) {
+      mapInstance.flyTo({
+        center: toMapCoords({ lat: spring.lat, lon: spring.lon }),
+        zoom: Math.max(mapInstance.getZoom(), 13),
+        duration: 600,
+      });
+    }
+  }
 
-        const points: SpringDto[] =
-          springs.length > 0
-            ? springs
-            : [
-                {
-                  id: "demo",
-                  name: "Тестовый родник (Бирск)",
-                  alt_names: "",
-                  lat: BIRSK_CENTER.lat,
-                  lon: BIRSK_CENTER.lon,
-                  district: "Бирский район",
-                  nearest_settlement: "г. Бирск",
-                  spring_type: "",
-                  description: "",
-                  captage: "",
-                  sanitary_state: "хорошее",
-                  usage: "",
-                  seasonality: "",
-                  threats: "",
-                  source: "",
-                  survey_date: null,
-                  tags: "",
-                  cover_photo_id: null,
-                  cover_photo_file: null,
-                  measurements_count: 0,
-                  created_at: "",
-                  updated_at: "",
-                  revision: 1,
-                  deleted_at: null,
-                },
-              ];
-
-        for (const sp of points) {
-          const wrap = document.createElement("div");
-          wrap.className = "spring-marker-wrap";
-          wrap.title = `${sp.name} (${sp.district || "РБ"})`;
-
-          const inner = document.createElement("div");
-          inner.className = "spring-marker";
-          if (fallbackPhotoUrl) {
-            inner.style.backgroundImage = `url("${fallbackPhotoUrl}")`;
-          }
-          wrap.appendChild(inner);
-
-          wrap.addEventListener("click", async (ev) => {
-            ev.stopPropagation();
-            selectedId = sp.id;
-            for (const m of markers) {
-              m.inner.classList.toggle("selected", m.id === selectedId);
-            }
-            try {
-              const full = sp.id !== "demo" ? await getSpring(sp.id) : null;
-              const mCount = full ? full.measurements.length : sp.measurements_count;
-              lastClickInfo = `${sp.name} · ${sp.district} · замеров: ${mCount}`;
-              console.log("spring clicked", full ?? sp);
-            } catch {
-              lastClickInfo = `${sp.name} (${sp.lat.toFixed(4)}, ${sp.lon.toFixed(4)})`;
-            }
-          });
-
-          const marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
-            .setLngLat(toMapCoords({ lat: sp.lat, lon: sp.lon }))
-            .addTo(map);
-
-          markers.push({ id: sp.id, marker, inner });
-        }
-
-        mapInstance = map;
-      } catch (err) {
-        status = "error";
-        errorMessage = err instanceof Error ? err.message : String(err);
-        console.error("[Map Init]", err);
+  function handleKeydown(e: KeyboardEvent) {
+    if (uiStore.lightboxOpen) {
+      if (e.key === "Escape") {
+        uiStore.closeLightbox();
+      } else if (e.key === "ArrowRight") {
+        uiStore.nextPhoto();
+      } else if (e.key === "ArrowLeft") {
+        uiStore.prevPhoto();
       }
+      return;
     }
 
-    init();
+    if (e.key === "Escape" && springsStore.selectedId) {
+      springsStore.clearSelection();
+    }
+  }
+
+  // Реактивная синхронизация маркеров при изменении отфильтрованного списка
+  $effect(() => {
+    const list = springsStore.springs;
+    if (mapInstance) {
+      syncMarkers(list);
+    }
+  });
+
+  // Реактивная подсветка выбранного маркера
+  $effect(() => {
+    const selectedId = springsStore.selectedId;
+    for (const [id, entry] of markerMap.entries()) {
+      entry.inner.classList.toggle("selected", id === selectedId);
+    }
+  });
+
+  onMount(() => {
+    springsStore.init();
+
+    try {
+      const map = new maplibregl.Map({
+        container: mapContainer,
+        style: getBasemapStyle(activeBasemap),
+        center: toMapCoords(BIRSK_CENTER),
+        zoom: DEFAULT_ZOOM,
+      });
+
+      map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
+      map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+
+      map.on("load", () => {
+        mapStatus = "ready";
+        mapErrorMessage = "";
+        syncMarkers(springsStore.springs);
+      });
+
+      map.on("idle", () => {
+        if (mapStatus === "loading") {
+          mapStatus = "ready";
+          mapErrorMessage = "";
+        }
+      });
+
+      map.on("error", (e) => {
+        console.error("[MapLibre error]", e?.error ?? e);
+        if (mapStatus === "loading") {
+          mapStatus = "error";
+          mapErrorMessage =
+            "Карта недоступна без интернета. Список родников, поиск и паспорта продолжают работать.";
+        }
+      });
+
+      mapInstance = map;
+    } catch (err) {
+      mapStatus = "error";
+      mapErrorMessage = err instanceof Error ? err.message : String(err);
+    }
 
     return () => {
-      for (const m of markers) m.marker.remove();
+      for (const { marker } of markerMap.values()) marker.remove();
+      markerMap.clear();
       mapInstance?.remove();
       mapInstance = null;
     };
   });
 </script>
 
-<main class="stage0-root">
+<svelte:window onkeydown={handleKeydown} />
+
+<div class="app-shell">
   <div class="map-canvas" bind:this={mapContainer}></div>
 
-  <header class="hud-bar">
-    <div class="brand">
-      <span class="brand-dot"></span>
-      <strong>SpringAtlas</strong>
-      <span class="tag">Этап 1 · БД SQLite ({springs.length} родников)</span>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button
+        type="button"
+        class="icon-btn"
+        class:active={uiStore.sidebarOpen}
+        aria-label={uiStore.sidebarOpen ? "Скрыть список" : "Показать список"}
+        title={uiStore.sidebarOpen ? "Скрыть список" : "Показать список"}
+        onclick={() => uiStore.toggleSidebar()}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
+
+      <div class="brand">
+        <span class="brand-logo" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5z" />
+          </svg>
+        </span>
+        <strong>SpringAtlas</strong>
+        {#if uiStore.adminMode}
+          <span class="admin-badge">Режим редактирования</span>
+        {/if}
+      </div>
     </div>
 
-    <div class="hud-right">
-      {#if lastClickInfo}
-        <div class="click-pill">{lastClickInfo}</div>
-      {/if}
-
+    <div class="topbar-right">
       <div class="basemap-switcher" role="group" aria-label="Слой карты">
-        {#each BASEMAPS as bm}
+        {#each BASEMAPS as bm (bm.id)}
           <button
             type="button"
             class:active={activeBasemap === bm.id}
@@ -187,19 +216,37 @@
           </button>
         {/each}
       </div>
+
+      <button
+        type="button"
+        class="admin-btn"
+        onclick={() =>
+          uiStore.pushToast("Вход администратора будет подключён на Этапе 4", "info")}
+      >
+        Администратор
+      </button>
     </div>
   </header>
 
-  {#if status === "error"}
-    <div class="overlay-card">
-      <p class="overlay-title">Карта недоступна</p>
-      <p class="overlay-sub">{errorMessage}</p>
+  {#if uiStore.sidebarOpen}
+    <Sidebar onSelectSpring={handleSelectSpring} />
+  {/if}
+
+  <SpringCard />
+
+  {#if mapStatus === "error"}
+    <div class="offline-banner">
+      <strong>Офлайн-режим карты</strong>
+      <span>{mapErrorMessage}</span>
     </div>
   {/if}
-</main>
+
+  <Gallery />
+  <Toast />
+</div>
 
 <style>
-  .stage0-root {
+  .app-shell {
     position: relative;
     width: 100vw;
     height: 100vh;
@@ -211,79 +258,103 @@
     height: 100%;
   }
 
-  .hud-bar {
+  .topbar {
     position: absolute;
-    top: 14px;
+    top: 12px;
     left: 14px;
     right: 14px;
+    height: var(--header-h);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    pointer-events: none;
-    z-index: 10;
+    padding: 0 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    backdrop-filter: blur(12px);
+    z-index: 25;
   }
 
-  .hud-right {
+  .topbar-left,
+  .topbar-right {
     display: flex;
     align-items: center;
     gap: 10px;
   }
 
-  .brand,
-  .click-pill,
-  .basemap-switcher {
-    pointer-events: auto;
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface-solid);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .icon-btn:hover,
+  .icon-btn.active {
+    background: var(--accent-soft);
+    border-color: rgba(14, 116, 144, 0.35);
+    color: var(--accent);
+  }
+
+  .brand {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 14px;
-    border-radius: 12px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow);
-    backdrop-filter: blur(8px);
-    font-size: 14px;
+    gap: 9px;
+    font-size: 15px;
   }
 
-  .brand-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--accent-bright);
+  .brand-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-bright));
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
-  .tag {
-    color: var(--text-muted);
-    font-size: 12px;
-    padding-left: 6px;
-    border-left: 1px solid var(--border);
-  }
-
-  .click-pill {
-    color: var(--accent);
-    font-weight: 500;
+  .admin-badge {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--status-warn-bg);
+    color: var(--status-warn);
   }
 
   .basemap-switcher {
-    padding: 4px;
-    gap: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--radius-md);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
   }
 
   .basemap-switcher button {
     border: none;
     background: transparent;
     color: var(--text-muted);
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 12.5px;
+    font-weight: 600;
     padding: 5px 10px;
-    border-radius: 8px;
+    border-radius: 9px;
     cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
+    transition: background 0.14s ease, color 0.14s ease;
   }
 
   .basemap-switcher button:hover {
-    background: rgba(14, 116, 144, 0.08);
     color: var(--text);
   }
 
@@ -292,32 +363,44 @@
     color: #ffffff;
   }
 
-  .overlay-card {
+  .admin-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+
+  .admin-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .offline-banner {
     position: absolute;
-    bottom: 24px;
+    bottom: 18px;
     left: 50%;
     transform: translateX(-50%);
-    max-width: 460px;
-    width: calc(100% - 32px);
-    padding: 16px 20px;
-    border-radius: 14px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow);
+    padding: 10px 16px;
+    border-radius: var(--radius-md);
+    background: var(--surface-solid);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12.5px;
     text-align: center;
-    z-index: 20;
+    z-index: 18;
+    max-width: min(460px, calc(100vw - 32px));
   }
 
-  .overlay-title {
-    margin: 0 0 6px;
-    font-size: 15px;
-    font-weight: 600;
-  }
-
-  .overlay-sub {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.45;
+  .offline-banner span {
     color: var(--text-muted);
   }
 </style>

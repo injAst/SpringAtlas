@@ -1,0 +1,677 @@
+<script lang="ts">
+  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
+  import { uiStore } from "../stores/ui.svelte";
+  import Skeleton from "./Skeleton.svelte";
+
+  type TabId = "overview" | "specs" | "measurements" | "route";
+  let activeTab = $state<TabId>("overview");
+
+  let full = $derived(springsStore.selectedFull);
+  let spring = $derived(full?.spring ?? null);
+  let photos = $derived(full?.photos ?? []);
+  let measurements = $derived(full?.measurements ?? []);
+  let tone = $derived(spring ? getSanitaryTone(spring.sanitary_state) : "neutral");
+
+  let coverUrl = $derived(
+    spring ? springsStore.resolvePhotoUrl(spring.cover_photo_file, true) : null
+  );
+
+  // Сброс вкладки при смене родника
+  $effect(() => {
+    if (springsStore.selectedId) {
+      activeTab = "overview";
+    }
+  });
+
+  const PARAM_LABELS: Record<string, string> = {
+    temp_c: "Температура воды",
+    ph: "Кислотность (pH)",
+    ec_us: "Электропроводность",
+    debit_lps: "Дебит",
+    nitrate_mgl: "Нитраты",
+    hardness: "Жёсткость",
+    tds_mgl: "Минерализация (TDS)",
+  };
+
+  function formatParam(code: string): string {
+    return PARAM_LABELS[code] ?? code;
+  }
+
+  async function copyCoords() {
+    if (!spring) return;
+    const text = `${spring.lat.toFixed(6)}, ${spring.lon.toFixed(6)}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      uiStore.pushToast(`Координаты скопированы: ${text}`, "success");
+    } catch {
+      uiStore.pushToast("Не удалось скопировать координаты в буфер", "error");
+    }
+  }
+
+  async function openInYandexNavigator() {
+    if (!spring) return;
+    const url = `https://yandex.ru/maps/?pt=${spring.lon.toFixed(6)},${spring.lat.toFixed(6)}&z=15&l=map`;
+    try {
+      await openUrl(url);
+    } catch {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  function parseTags(raw: string): string[] {
+    return raw
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+  }
+</script>
+
+{#if springsStore.selectedId}
+  <section class="spring-card" aria-label="Паспорт родника">
+    {#if springsStore.loadingDetails || !spring}
+      <div class="card-loading">
+        <div class="card-loading-header">
+          <strong>Загрузка паспорта…</strong>
+          <button
+            type="button"
+            class="icon-close"
+            aria-label="Закрыть"
+            onclick={() => springsStore.clearSelection()}
+          >
+            ×
+          </button>
+        </div>
+        <Skeleton rows={4} />
+      </div>
+    {:else}
+      <div class="hero">
+        {#if coverUrl}
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <img
+            src={coverUrl}
+            alt={spring.name}
+            class="hero-img"
+            onclick={() => uiStore.openLightbox(photos, 0)}
+          />
+        {:else}
+          <div class="hero-placeholder">
+            <svg width="42" height="42" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5z" />
+            </svg>
+            <span>Фотографии пока не добавлены</span>
+          </div>
+        {/if}
+
+        <button
+          type="button"
+          class="hero-close"
+          aria-label="Закрыть паспорт (Esc)"
+          onclick={() => springsStore.clearSelection()}
+        >
+          ×
+        </button>
+
+        {#if spring.sanitary_state}
+          <span class="hero-status tone-{tone}">{spring.sanitary_state}</span>
+        {/if}
+      </div>
+
+      <div class="card-head">
+        <h2>{spring.name}</h2>
+        {#if spring.alt_names}
+          <p class="alt-names">{spring.alt_names}</p>
+        {/if}
+        <p class="location">
+          {spring.district || "Район не указан"}
+          {#if spring.nearest_settlement}
+            · {spring.nearest_settlement}
+          {/if}
+        </p>
+      </div>
+
+      {#if photos.length > 1}
+        <div class="gallery-strip">
+          {#each photos as photo, idx (photo.id)}
+            {@const pUrl = springsStore.resolvePhotoUrl(photo.file_name, true)}
+            {#if pUrl}
+              <button
+                type="button"
+                class="strip-thumb"
+                onclick={() => uiStore.openLightbox(photos, idx)}
+              >
+                <img src={pUrl} alt={photo.caption || `Фото ${idx + 1}`} />
+              </button>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+
+      <div class="tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "overview"}
+          class:active={activeTab === "overview"}
+          onclick={() => (activeTab = "overview")}
+        >
+          Описание
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "specs"}
+          class:active={activeTab === "specs"}
+          onclick={() => (activeTab = "specs")}
+        >
+          Характеристики
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "measurements"}
+          class:active={activeTab === "measurements"}
+          onclick={() => (activeTab = "measurements")}
+        >
+          Замеры ({measurements.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "route"}
+          class:active={activeTab === "route"}
+          onclick={() => (activeTab = "route")}
+        >
+          Как добраться
+        </button>
+      </div>
+
+      <div class="card-body">
+        {#if activeTab === "overview"}
+          <p class="description">
+            {spring.description || "Описание родника пока не заполнено."}
+          </p>
+
+          {#if spring.threats}
+            <div class="alert-box">
+              <strong>Угрозы и замечания:</strong>
+              <span>{spring.threats}</span>
+            </div>
+          {/if}
+
+          {#if parseTags(spring.tags).length > 0}
+            <div class="tags-row">
+              {#each parseTags(spring.tags) as tag (tag)}
+                <span class="tag-chip">#{tag}</span>
+              {/each}
+            </div>
+          {/if}
+
+          <div class="meta-footer">
+            {#if spring.survey_date}
+              <span>Обследован: {spring.survey_date}</span>
+            {/if}
+            {#if spring.source}
+              <span>Источник: {spring.source}</span>
+            {/if}
+          </div>
+        {:else if activeTab === "specs"}
+          <dl class="spec-grid">
+            <div class="spec-row">
+              <dt>Тип родника</dt>
+              <dd>{spring.spring_type || "—"}</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Обустройство (каптаж)</dt>
+              <dd>{spring.captage || "—"}</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Санитарное состояние</dt>
+              <dd>{spring.sanitary_state || "—"}</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Использование</dt>
+              <dd>{spring.usage || "—"}</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Сезонность</dt>
+              <dd>{spring.seasonality || "—"}</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Район</dt>
+              <dd>{spring.district || "—"}</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Ближайший н.п.</dt>
+              <dd>{spring.nearest_settlement || "—"}</dd>
+            </div>
+          </dl>
+        {:else if activeTab === "measurements"}
+          {#if measurements.length === 0}
+            <p class="muted-note">Гидрологические замеры для этого родника пока не внесены.</p>
+          {:else}
+            <table class="m-table">
+              <thead>
+                <tr>
+                  <th>Дата</th>
+                  <th>Показатель</th>
+                  <th>Значение</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each measurements as m (m.id)}
+                  <tr>
+                    <td class="mono">{m.measured_at}</td>
+                    <td>{formatParam(m.parameter)}</td>
+                    <td class="val">
+                      <strong>{m.value}</strong>
+                      <span>{m.unit}</span>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {/if}
+        {:else if activeTab === "route"}
+          <div class="coords-card">
+            <span class="coords-label">Координаты WGS-84 (широта, долгота)</span>
+            <code class="coords-val">{spring.lat.toFixed(6)}, {spring.lon.toFixed(6)}</code>
+          </div>
+
+          <p class="muted-note">
+            Ближайший населённый пункт: <strong>{spring.nearest_settlement || "не указан"}</strong>
+            ({spring.district || "РБ"}).
+          </p>
+        {/if}
+      </div>
+
+      <footer class="card-actions">
+        <button type="button" class="btn-secondary" onclick={copyCoords}>
+          Копировать координаты
+        </button>
+        <button type="button" class="btn-primary" onclick={openInYandexNavigator}>
+          Яндекс.Навигатор
+        </button>
+      </footer>
+    {/if}
+  </section>
+{/if}
+
+<style>
+  .spring-card {
+    position: absolute;
+    top: calc(var(--header-h) + 22px);
+    right: 14px;
+    bottom: 14px;
+    width: var(--card-w);
+    max-width: calc(100vw - 28px);
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(12px);
+    z-index: 20;
+    overflow: hidden;
+  }
+
+  .card-loading {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .card-loading-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .icon-close {
+    border: none;
+    background: transparent;
+    font-size: 22px;
+    cursor: pointer;
+    color: var(--text-muted);
+  }
+
+  .hero {
+    position: relative;
+    height: 158px;
+    flex-shrink: 0;
+    background: linear-gradient(135deg, #0e7490, #14b8a6);
+    overflow: hidden;
+  }
+
+  .hero-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    cursor: zoom-in;
+    display: block;
+  }
+
+  .hero-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 12.5px;
+  }
+
+  .hero-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(15, 23, 42, 0.56);
+    color: #ffffff;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .hero-close:hover {
+    background: rgba(15, 23, 42, 0.78);
+  }
+
+  .hero-status {
+    position: absolute;
+    left: 12px;
+    bottom: 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-solid);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .hero-status.tone-good {
+    color: var(--status-good);
+  }
+
+  .hero-status.tone-warn {
+    color: var(--status-warn);
+  }
+
+  .hero-status.tone-danger {
+    color: var(--status-danger);
+  }
+
+  .card-head {
+    padding: 14px 16px 10px;
+  }
+
+  .card-head h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .alt-names {
+    margin: 3px 0 0;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+
+  .location {
+    margin: 5px 0 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .gallery-strip {
+    display: flex;
+    gap: 6px;
+    padding: 0 16px 10px;
+    overflow-x: auto;
+  }
+
+  .strip-thumb {
+    width: 52px;
+    height: 52px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    padding: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .strip-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    padding: 0 12px;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .tabs button {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 9px 8px;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .tabs button:hover {
+    color: var(--text);
+  }
+
+  .tabs button.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
+  .card-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .description {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--text-secondary);
+  }
+
+  .alert-box {
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--status-danger-bg);
+    border: 1px solid rgba(220, 38, 38, 0.22);
+    color: var(--status-danger);
+    font-size: 12.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tags-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tag-chip {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-muted);
+    color: var(--text-secondary);
+  }
+
+  .meta-footer {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .spec-grid {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .spec-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+
+  .spec-row dt {
+    color: var(--text-muted);
+  }
+
+  .spec-row dd {
+    margin: 0;
+    font-weight: 600;
+    color: var(--text);
+    text-align: right;
+  }
+
+  .m-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+
+  .m-table th,
+  .m-table td {
+    text-align: left;
+    padding: 7px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .m-table th {
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 11.5px;
+  }
+
+  .m-table td.mono {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .m-table td.val {
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  .m-table td.val span {
+    color: var(--text-muted);
+    margin-left: 3px;
+  }
+
+  .coords-card {
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--surface-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .coords-label {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  .coords-val {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .muted-note {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+
+  .card-actions {
+    padding: 12px 14px;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    background: var(--surface-solid);
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    padding: 9px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+
+  .btn-secondary {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--text);
+  }
+
+  .btn-secondary:hover {
+    background: var(--surface-muted);
+  }
+
+  .btn-primary {
+    border: 1px solid transparent;
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .btn-primary:hover {
+    background: var(--accent-hover);
+  }
+</style>
