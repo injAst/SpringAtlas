@@ -173,7 +173,8 @@ textarea {
   }
 
   html,
-  body {
+  body,
+  .app-shell {
     width: auto !important;
     height: auto !important;
     overflow: visible !important;

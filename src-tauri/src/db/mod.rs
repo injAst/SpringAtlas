@@ -194,4 +194,68 @@ mod tests {
         drop(conn);
         let _ = fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn fts_1000_springs_under_200ms_and_punctuation_edge_cases() {
+        let dir = temp_dir("perf1000");
+        let state = init_app_state(dir.clone(), None).expect("init");
+        {
+            let mut conn = state.db.lock().unwrap();
+            let tx = conn.transaction().unwrap();
+            for i in 0..1000 {
+                tx.execute(
+                    r#"
+                    INSERT INTO springs (
+                      id, name, alt_names, lat, lon, district, nearest_settlement,
+                      spring_type, description, captage, sanitary_state, usage,
+                      seasonality, threats, source, survey_date, tags,
+                      cover_photo_id, created_at, updated_at, revision, deleted_at
+                    ) VALUES (
+                      ?1, ?2, '', 55.42, 55.54, 'Бирский район', 'г. Бирск',
+                      '', ?3, 'каптаж', 'хорошее', 'питьевое',
+                      'постоянный', '', 'Тест', '2026-08-01', '',
+                      NULL, '2026-12-08T00:00:00Z', '2026-12-08T00:00:00Z', 1, NULL
+                    )
+                    "#,
+                    rusqlite::params![
+                        format!("99000000-0000-4000-8000-{i:012}"),
+                        format!("Испытательный родник №{i}"),
+                        if i == 777 { "Уникальный карстовый ключ" } else { "Обычное описание родника" },
+                    ],
+                )
+                .unwrap();
+            }
+            tx.commit().unwrap();
+        }
+
+        let conn = state.db.lock().unwrap();
+
+        // Поиск по 1000+ записей должен выполняться быстрее 200 мс
+        let t0 = std::time::Instant::now();
+        let hit = repo::list_springs(
+            &conn,
+            &SpringFilter {
+                query: Some("Уникальный карстовый".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let elapsed_ms = t0.elapsed().as_millis();
+        assert_eq!(hit.len(), 1);
+        assert!(elapsed_ms < 200, "FTS5 поиск занял {elapsed_ms} мс (> 200 мс)");
+
+        // Краевые случаи со спецсимволами не должны падать
+        let punct = repo::list_springs(
+            &conn,
+            &SpringFilter {
+                query: Some("--- ??? \"\"\" ***".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(punct.len(), 1014);
+
+        drop(conn);
+        let _ = fs::remove_dir_all(dir);
+    }
 }

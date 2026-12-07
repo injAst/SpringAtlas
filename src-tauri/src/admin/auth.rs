@@ -232,6 +232,13 @@ mod tests {
         assert!(fs::metadata(&thumb_256).unwrap().len() < 100_000);
         assert!(fs::metadata(&thumb_512).unwrap().len() < 100_000);
 
+        // Проверка файла с кириллицей, пробелами и символом № в пути
+        let cyrillic_copy = dir.join("Родник тест №1 (Бирск).jpg");
+        fs::copy(&test_img, &cyrillic_copy).unwrap();
+        let processed_cyr = process_and_save_photo(&cyrillic_copy, &media_dir)
+            .expect("process cyrillic photo");
+        assert_eq!(processed_cyr.sha256, processed.sha256);
+
         let _ = fs::remove_dir_all(dir);
     }
 }

@@ -16,6 +16,11 @@
   let tone = $derived(getSanitaryTone(spring.sanitary_state));
 
   $effect(() => {
+    void thumbUrl;
+    imgBroken = false;
+  });
+
+  $effect(() => {
     if (selected && itemEl) {
       itemEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }

@@ -106,6 +106,12 @@
     spring ? springsStore.resolvePhotoUrl(spring.cover_photo_file, true) : null
   );
 
+  // Сброс флага битого фото при смене URL обложки
+  $effect(() => {
+    void coverUrl;
+    coverBroken = false;
+  });
+
   // Сброс вкладки при смене родника
   $effect(() => {
     if (springsStore.selectedId) {

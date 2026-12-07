@@ -42,7 +42,6 @@ class SpringsStore {
 
   dirs = $state<AppDirsDto | null>(null);
 
-  private initializedFacets = false;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   get hasActiveFilters(): boolean {
@@ -77,8 +76,7 @@ class SpringsStore {
       });
       this.springs = list;
 
-      if (!this.initializedFacets && !this.hasActiveFilters) {
-        this.initializedFacets = true;
+      if (!this.hasActiveFilters) {
         this.allDistricts = Array.from(
           new Set(list.map((s) => s.district.trim()).filter(Boolean))
         ).sort((a, b) => a.localeCompare(b, "ru"));

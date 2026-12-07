@@ -329,11 +329,13 @@ pub fn apply_pack(
         }
 
         if let Some(ref cover_id) = s.cover_photo_id {
-            tx.execute(
-                "UPDATE springs SET cover_photo_id = ?2 WHERE id = ?1",
-                params![s.id, cover_id],
-            )
-            .map_err(|e| format!("Ошибка установки обложки при импорте: {e}"))?;
+            if item.photos.iter().any(|p| &p.id == cover_id) {
+                tx.execute(
+                    "UPDATE springs SET cover_photo_id = ?2 WHERE id = ?1",
+                    params![s.id, cover_id],
+                )
+                .map_err(|e| format!("Ошибка установки обложки при импорте: {e}"))?;
+            }
         }
 
         tx.execute("DELETE FROM measurements WHERE spring_id = ?1", [&s.id])

@@ -71,6 +71,22 @@
       photos = [...adminStore.editingSpring.photos];
       coverPhotoId = s.cover_photo_id;
     } else {
+      // Сбрасываем поля перед загрузкой черновика, чтобы не оставались данные от предыдущего редактирования
+      name = "";
+      alt_names = "";
+      district = "Бирский район";
+      nearest_settlement = "";
+      spring_type = "";
+      captage = "";
+      sanitary_state = "хорошее";
+      usage = "питьевое";
+      seasonality = "постоянный";
+      threats = "";
+      source = "";
+      survey_date = "";
+      tags = "";
+      description = "";
+
       // Восстанавливаем черновик из localStorage при создании нового родника
       try {
         const raw = localStorage.getItem(DRAFT_KEY);
