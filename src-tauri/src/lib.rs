@@ -1,3 +1,7 @@
+pub mod commands;
+pub mod db;
+
+use std::path::PathBuf;
 use tauri::Manager;
 
 #[tauri::command]
@@ -5,30 +9,66 @@ fn get_test_photo_path(app: tauri::AppHandle) -> Result<String, String> {
     if let Ok(res_dir) = app.path().resource_dir() {
         let candidate = res_dir.join("data").join("test").join("test.jpg");
         if candidate.exists() {
-            return Ok(candidate.to_string_lossy().into_owned());
+            return Ok(db::clean_path(&candidate));
         }
     }
 
-    let dev_candidate = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let dev_candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("data")
         .join("test")
         .join("test.jpg");
     if dev_candidate.exists() {
         let canonical = dev_candidate.canonicalize().unwrap_or(dev_candidate);
-        let path_str = canonical.to_string_lossy();
-        let cleaned = path_str.strip_prefix(r"\\?\").unwrap_or(&path_str);
-        return Ok(cleaned.to_string());
+        return Ok(db::clean_path(&canonical));
     }
 
     Err("Тестовое фото data/test/test.jpg не найдено".to_string())
+}
+
+fn resolve_seed_dir(app: &tauri::App) -> Option<PathBuf> {
+    if let Ok(res_dir) = app.path().resource_dir() {
+        let candidate = res_dir.join("data").join("seed");
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+
+    let dev_candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("data")
+        .join("seed");
+    if dev_candidate.exists() {
+        return Some(dev_candidate);
+    }
+
+    None
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![get_test_photo_path])
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let app_data_dir = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| format!("Не удалось определить папку данных приложения: {e}"))?;
+            let seed_dir = resolve_seed_dir(app);
+            let state = db::init_app_state(app_data_dir, seed_dir.as_deref())
+                .map_err(|e| format!("Ошибка инициализации БД: {e}"))?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_test_photo_path,
+            commands::springs::get_springs,
+            commands::springs::get_spring,
+            commands::springs::get_photos,
+            commands::springs::get_measurements,
+            commands::springs::get_app_dirs,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

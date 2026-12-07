@@ -5,6 +5,7 @@
   import "maplibre-gl/dist/maplibre-gl.css";
   import { BIRSK_CENTER, DEFAULT_ZOOM, toMapCoords } from "../map/coords";
   import { BASEMAPS, getBasemapStyle, type BasemapId } from "../map/styles";
+  import { getSpring, getSprings, type SpringDto } from "../stores/api";
   import "../styles/app.css";
 
   let mapContainer: HTMLDivElement;
@@ -12,7 +13,8 @@
   let activeBasemap: BasemapId = $state("osm");
   let status: "loading" | "ready" | "error" = $state("loading");
   let errorMessage = $state("");
-  let selected = $state(false);
+  let springs: SpringDto[] = $state([]);
+  let selectedId = $state<string | null>(null);
   let lastClickInfo = $state("");
 
   function switchBasemap(id: BasemapId) {
@@ -24,16 +26,22 @@
   }
 
   onMount(() => {
-    let marker: maplibregl.Marker | null = null;
-    let markerInner: HTMLDivElement | null = null;
+    const markers: { id: string; marker: maplibregl.Marker; inner: HTMLDivElement }[] = [];
 
     async function init() {
-      let testPhotoUrl = "";
+      let fallbackPhotoUrl = "";
       try {
         const photoPath = await invoke<string>("get_test_photo_path");
-        testPhotoUrl = convertFileSrc(photoPath);
+        fallbackPhotoUrl = convertFileSrc(photoPath);
       } catch (err) {
         console.warn("Не удалось получить путь к test.jpg через Tauri:", err);
+      }
+
+      try {
+        springs = await getSprings();
+      } catch (err) {
+        console.warn("Не удалось загрузить родники из SQLite (возможно, открыто вне Tauri):", err);
+        springs = [];
       }
 
       try {
@@ -64,52 +72,89 @@
           if (status === "loading") {
             status = "error";
             errorMessage =
-              "Не удалось загрузить тайлы карты. Проверьте подключение к интернету или переключите слой (OSM / Спутник).";
+              "Не удалось загрузить тайлы карты. Проверьте подключение к интернету или переключите слой.";
           }
         });
 
-        // Круглый HTML-маркер с локальным фото
-        const wrap = document.createElement("div");
-        wrap.className = "spring-marker-wrap";
-        wrap.title = "Тестовый родник (Бирск)";
+        const points: SpringDto[] =
+          springs.length > 0
+            ? springs
+            : [
+                {
+                  id: "demo",
+                  name: "Тестовый родник (Бирск)",
+                  alt_names: "",
+                  lat: BIRSK_CENTER.lat,
+                  lon: BIRSK_CENTER.lon,
+                  district: "Бирский район",
+                  nearest_settlement: "г. Бирск",
+                  spring_type: "",
+                  description: "",
+                  captage: "",
+                  sanitary_state: "хорошее",
+                  usage: "",
+                  seasonality: "",
+                  threats: "",
+                  source: "",
+                  survey_date: null,
+                  tags: "",
+                  cover_photo_id: null,
+                  cover_photo_file: null,
+                  measurements_count: 0,
+                  created_at: "",
+                  updated_at: "",
+                  revision: 1,
+                  deleted_at: null,
+                },
+              ];
 
-        markerInner = document.createElement("div");
-        markerInner.className = "spring-marker";
-        if (testPhotoUrl) {
-          markerInner.style.backgroundImage = `url("${testPhotoUrl}")`;
+        for (const sp of points) {
+          const wrap = document.createElement("div");
+          wrap.className = "spring-marker-wrap";
+          wrap.title = `${sp.name} (${sp.district || "РБ"})`;
+
+          const inner = document.createElement("div");
+          inner.className = "spring-marker";
+          if (fallbackPhotoUrl) {
+            inner.style.backgroundImage = `url("${fallbackPhotoUrl}")`;
+          }
+          wrap.appendChild(inner);
+
+          wrap.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            selectedId = sp.id;
+            for (const m of markers) {
+              m.inner.classList.toggle("selected", m.id === selectedId);
+            }
+            try {
+              const full = sp.id !== "demo" ? await getSpring(sp.id) : null;
+              const mCount = full ? full.measurements.length : sp.measurements_count;
+              lastClickInfo = `${sp.name} · ${sp.district} · замеров: ${mCount}`;
+              console.log("spring clicked", full ?? sp);
+            } catch {
+              lastClickInfo = `${sp.name} (${sp.lat.toFixed(4)}, ${sp.lon.toFixed(4)})`;
+            }
+          });
+
+          const marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
+            .setLngLat(toMapCoords({ lat: sp.lat, lon: sp.lon }))
+            .addTo(map);
+
+          markers.push({ id: sp.id, marker, inner });
         }
-        wrap.appendChild(markerInner);
-
-        wrap.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          selected = !selected;
-          markerInner?.classList.toggle("selected", selected);
-          const payload = {
-            name: "Тестовый родник (Бирск)",
-            lat: BIRSK_CENTER.lat,
-            lon: BIRSK_CENTER.lon,
-            selected,
-          };
-          console.log("spring clicked", payload);
-          lastClickInfo = `Клик по маркеру: ${payload.name} (${payload.lat}, ${payload.lon})`;
-        });
-
-        marker = new maplibregl.Marker({ element: wrap, anchor: "center" })
-          .setLngLat(toMapCoords(BIRSK_CENTER))
-          .addTo(map);
 
         mapInstance = map;
       } catch (err) {
         status = "error";
         errorMessage = err instanceof Error ? err.message : String(err);
-        console.error("[Stage 0 Map Spike]", err);
+        console.error("[Map Init]", err);
       }
     }
 
     init();
 
     return () => {
-      marker?.remove();
+      for (const m of markers) m.marker.remove();
       mapInstance?.remove();
       mapInstance = null;
     };
@@ -123,7 +168,7 @@
     <div class="brand">
       <span class="brand-dot"></span>
       <strong>SpringAtlas</strong>
-      <span class="tag">Этап 0 · MapLibre + OSM</span>
+      <span class="tag">Этап 1 · БД SQLite ({springs.length} родников)</span>
     </div>
 
     <div class="hud-right">

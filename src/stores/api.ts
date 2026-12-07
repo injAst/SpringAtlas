@@ -1,0 +1,103 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface SpringDto {
+  id: string;
+  name: string;
+  alt_names: string;
+  lat: number;
+  lon: number;
+  district: string;
+  nearest_settlement: string;
+  spring_type: string;
+  description: string;
+  captage: string;
+  sanitary_state: string;
+  usage: string;
+  seasonality: string;
+  threats: string;
+  source: string;
+  survey_date: string | null;
+  tags: string;
+  cover_photo_id: string | null;
+  cover_photo_file: string | null;
+  measurements_count: number;
+  created_at: string;
+  updated_at: string;
+  revision: number;
+  deleted_at: string | null;
+}
+
+export interface PhotoDto {
+  id: string;
+  spring_id: string;
+  file_name: string;
+  width: number | null;
+  height: number | null;
+  caption: string;
+  taken_at: string | null;
+  sort_order: number;
+  sha256: string;
+  created_at: string;
+}
+
+export interface MeasurementDto {
+  id: string;
+  spring_id: string;
+  measured_at: string;
+  parameter: string;
+  value: number;
+  unit: string;
+  method: string;
+  author: string;
+  created_at: string;
+}
+
+export interface SpringFullDto {
+  spring: SpringDto;
+  photos: PhotoDto[];
+  measurements: MeasurementDto[];
+}
+
+export interface AppDirsDto {
+  app_data_dir: string;
+  media_dir: string;
+  originals_dir: string;
+  thumbs_dir: string;
+  db_path: string;
+}
+
+export interface SpringFilter {
+  district?: string;
+  captage?: string;
+  sanitary_state?: string;
+  has_measurements?: boolean;
+  query?: string;
+  include_deleted?: boolean;
+}
+
+export async function getSprings(filter: SpringFilter = {}): Promise<SpringDto[]> {
+  return invoke<SpringDto[]>("get_springs", {
+    district: filter.district ?? null,
+    captage: filter.captage ?? null,
+    sanitaryState: filter.sanitary_state ?? null,
+    hasMeasurements: filter.has_measurements ?? null,
+    query: filter.query ?? null,
+    includeDeleted: filter.include_deleted ?? false,
+  });
+}
+
+export async function getSpring(id: string): Promise<SpringFullDto> {
+  return invoke<SpringFullDto>("get_spring", { id });
+}
+
+export async function getPhotos(springId: string): Promise<PhotoDto[]> {
+  return invoke<PhotoDto[]>("get_photos", { springId });
+}
+
+export async function getMeasurements(springId: string): Promise<MeasurementDto[]> {
+  return invoke<MeasurementDto[]>("get_measurements", { springId });
+}
+
+export async function getAppDirs(): Promise<AppDirsDto> {
+  return invoke<AppDirsDto>("get_app_dirs");
+}
