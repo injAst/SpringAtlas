@@ -101,3 +101,66 @@ textarea {
   transform: scale(1.14);
   box-shadow: 0 0 0 4px var(--accent-ring), 0 6px 16px rgba(15, 23, 42, 0.42);
 }
+
+/* Тултип названия родника при наведении на маркер */
+.marker-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(4px);
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  z-index: 5;
+}
+
+.spring-marker-wrap:hover .marker-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Кластер маркеров (MapLibre HTML-кластер) */
+.cluster-marker-wrap {
+  cursor: pointer;
+}
+
+.cluster-marker {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-bright));
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(14, 116, 144, 0.42);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cluster-marker.md {
+  width: 46px;
+  height: 46px;
+  font-size: 14px;
+}
+
+.cluster-marker.lg {
+  width: 52px;
+  height: 52px;
+  font-size: 15px;
+}
+
+.cluster-marker-wrap:hover .cluster-marker {
+  transform: scale(1.1);
+  box-shadow: 0 6px 18px rgba(14, 116, 144, 0.52);
+}
