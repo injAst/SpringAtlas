@@ -3,6 +3,7 @@
 
   import AdminForm from "../components/AdminForm.svelte";
   import AdminLoginModal from "../components/AdminLoginModal.svelte";
+  import DataPacksModal from "../components/DataPacksModal.svelte";
   import Gallery from "../components/Gallery.svelte";
   import Sidebar from "../components/Sidebar.svelte";
   import SpringCard from "../components/SpringCard.svelte";
@@ -19,6 +20,7 @@
 
   let springMap: SpringMap;
   let activeBasemap: BasemapId = $state("osm");
+  let packsModalOpen = $state(false);
 
   function switchBasemap(id: BasemapId) {
     activeBasemap = id;
@@ -59,7 +61,9 @@
     }
 
     if (e.key === "Escape") {
-      if (adminStore.loginModalOpen) {
+      if (packsModalOpen) {
+        packsModalOpen = false;
+      } else if (adminStore.loginModalOpen) {
         adminStore.closeLoginModal();
       } else if (adminStore.pickingLocation || adminStore.formOpen) {
         adminStore.cancelCreation();
@@ -152,6 +156,15 @@
         {/each}
       </div>
 
+      <button
+        type="button"
+        class="admin-btn"
+        title="Импорт / экспорт пакетов данных (.sapx) и таблиц Excel/CSV"
+        onclick={() => (packsModalOpen = true)}
+      >
+        Пакеты
+      </button>
+
       {#if adminStore.authenticated}
         <button type="button" class="add-spring-btn" onclick={() => adminStore.startCreateFlow()}>
           + Родник
@@ -189,6 +202,7 @@
   <SpringCard />
   <AdminForm />
   <AdminLoginModal />
+  <DataPacksModal openModal={packsModalOpen} onClose={() => (packsModalOpen = false)} />
   <Gallery />
   <Toast />
 </div>

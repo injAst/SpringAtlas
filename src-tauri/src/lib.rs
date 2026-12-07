@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod commands;
 pub mod db;
+pub mod packs;
 pub mod photo;
 
 use std::path::PathBuf;
@@ -85,6 +86,12 @@ pub fn run() {
             commands::photos::remove_photo,
             commands::photos::set_cover_photo,
             commands::photos::reorder_photos,
+            commands::packs::export_pack,
+            commands::packs::preview_pack,
+            commands::packs::apply_pack,
+            commands::packs::export_csv,
+            commands::import_excel::preview_table,
+            commands::import_excel::import_table,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
