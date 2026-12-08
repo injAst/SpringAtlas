@@ -93,6 +93,11 @@ pub fn run() {
             commands::packs::export_csv,
             commands::import_excel::preview_table,
             commands::import_excel::import_table,
+            commands::gpx::export_gpx,
+            commands::gpx::parse_track_file,
+            commands::gpx::list_offline_maps,
+            commands::gpx::import_offline_map,
+            commands::gpx::remove_offline_map,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

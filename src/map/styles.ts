@@ -1,6 +1,6 @@
 import type { StyleSpecification } from "maplibre-gl";
 
-export type BasemapId = "osm" | "topo" | "satellite" | "vector";
+export type BasemapId = "osm" | "topo" | "satellite" | "vector" | "offline";
 
 export interface BasemapOption {
   id: BasemapId;
@@ -13,7 +13,7 @@ const osmRasterStyle: StyleSpecification = {
   sources: {
     osm: {
       type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tiles: ["cached://https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
       tileSize: 256,
       attribution: "© OpenStreetMap contributors",
     },
@@ -35,9 +35,9 @@ const topoStyle: StyleSpecification = {
     opentopo: {
       type: "raster",
       tiles: [
-        "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
-        "https://b.tile.opentopomap.org/{z}/{x}/{y}.png",
-        "https://c.tile.opentopomap.org/{z}/{x}/{y}.png",
+        "cached://https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
+        "cached://https://b.tile.opentopomap.org/{z}/{x}/{y}.png",
+        "cached://https://c.tile.opentopomap.org/{z}/{x}/{y}.png",
       ],
       tileSize: 256,
       attribution: "© OpenTopoMap (CC-BY-SA) · © OpenStreetMap",
@@ -60,7 +60,7 @@ const satelliteStyle: StyleSpecification = {
     esri: {
       type: "raster",
       tiles: [
-        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        "cached://https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       ],
       tileSize: 256,
       attribution: "Tiles © Esri — Maxar, Earthstar Geographics",
