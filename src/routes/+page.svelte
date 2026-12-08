@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { StyleSpecification } from "maplibre-gl";
   import { onMount } from "svelte";
 
   import AboutModal from "../components/AboutModal.svelte";
@@ -6,14 +7,22 @@
   import AdminLoginModal from "../components/AdminLoginModal.svelte";
   import DataPacksModal from "../components/DataPacksModal.svelte";
   import Gallery from "../components/Gallery.svelte";
+  import OfflineMapsModal from "../components/OfflineMapsModal.svelte";
   import Sidebar from "../components/Sidebar.svelte";
   import SpringCard from "../components/SpringCard.svelte";
   import Toast from "../components/Toast.svelte";
   import WelcomeModal from "../components/WelcomeModal.svelte";
+  import { buildPmtilesStyle } from "../map/offline";
   import SpringMap from "../map/SpringMap.svelte";
   import { BASEMAPS, type BasemapId } from "../map/styles";
   import { adminStore } from "../stores/admin.svelte";
-  import { getAppStats, type AppStatsDto, type SpringDto } from "../stores/api";
+  import {
+    getAppStats,
+    type AppStatsDto,
+    type OfflineMapDto,
+    type SpringDto,
+    type TrackGeoDto,
+  } from "../stores/api";
   import { springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
   import "../styles/app.css";
@@ -23,7 +32,22 @@
   let springMap: SpringMap;
   let activeBasemap: BasemapId = $state("osm");
   let packsModalOpen = $state(false);
+  let offlineModalOpen = $state(false);
+  let rulerActive = $state(false);
+  let activeTrack = $state<TrackGeoDto | null>(null);
+  let offlineStyle = $state<StyleSpecification | null>(null);
+  let activeOfflineFile = $state<string | null>(null);
   let stats = $state<AppStatsDto | null>(null);
+
+  async function handleActivateOfflineMap(map: OfflineMapDto, assetUrl: string) {
+    try {
+      offlineStyle = await buildPmtilesStyle(assetUrl);
+      activeOfflineFile = map.file_name;
+      activeBasemap = "offline";
+    } catch (err) {
+      uiStore.pushToast(`Не удалось открыть PMTiles: ${err}`, "error");
+    }
+  }
 
   async function refreshStats() {
     try {
@@ -76,8 +100,12 @@
         uiStore.dismissWelcome();
       } else if (uiStore.aboutOpen) {
         uiStore.aboutOpen = false;
+      } else if (offlineModalOpen) {
+        offlineModalOpen = false;
       } else if (packsModalOpen) {
         packsModalOpen = false;
+      } else if (rulerActive) {
+        rulerActive = false;
       } else if (adminStore.loginModalOpen) {
         adminStore.closeLoginModal();
       } else if (adminStore.pickingLocation || adminStore.formOpen) {
@@ -117,7 +145,11 @@
     springs={springsStore.springs}
     selectedId={springsStore.selectedId}
     basemap={activeBasemap}
+    {offlineStyle}
+    track={activeTrack}
+    {rulerActive}
     onSelectSpring={handleSelectFromMap}
+    onCloseRuler={() => (rulerActive = false)}
   />
 
   <header class="topbar">
@@ -163,6 +195,22 @@
         </svg>
         <span>Показать все</span>
       </button>
+
+      <button
+        type="button"
+        class="fit-btn"
+        class:active={rulerActive}
+        title="Линейка расстояний на карте"
+        onclick={() => (rulerActive = !rulerActive)}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z" />
+          <path d="m14.5 12.5 2-2" />
+          <path d="m11.5 9.5 2-2" />
+          <path d="m8.5 6.5 2-2" />
+        </svg>
+        <span>Линейка</span>
+      </button>
     </div>
 
     <div class="topbar-right">
@@ -176,6 +224,15 @@
             {bm.label}
           </button>
         {/each}
+        {#if offlineStyle}
+          <button
+            type="button"
+            class:active={activeBasemap === "offline"}
+            onclick={() => (activeBasemap = "offline")}
+          >
+            Офлайн
+          </button>
+        {/if}
       </div>
 
       <button
@@ -200,6 +257,15 @@
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
           </svg>
         {/if}
+      </button>
+
+      <button
+        type="button"
+        class="admin-btn"
+        title="Офлайн-карты (.pmtiles), кэш тайлов и GPX/KML навигация"
+        onclick={() => (offlineModalOpen = true)}
+      >
+        GPX / Офлайн
       </button>
 
       <button
@@ -241,6 +307,13 @@
     </div>
   {/if}
 
+  {#if activeTrack && !rulerActive && !adminStore.pickingLocation}
+    <div class="track-pill" role="status">
+      <span>Трек: <strong>{activeTrack.name}</strong> ({activeTrack.distance_km.toFixed(2)} км)</span>
+      <button type="button" onclick={() => (activeTrack = null)}>Убрать</button>
+    </div>
+  {/if}
+
   {#if uiStore.sidebarOpen}
     <Sidebar onSelectSpring={handleSelectFromList} />
   {/if}
@@ -254,6 +327,13 @@
       packsModalOpen = false;
       refreshStats();
     }}
+  />
+  <OfflineMapsModal
+    openModal={offlineModalOpen}
+    {activeOfflineFile}
+    onClose={() => (offlineModalOpen = false)}
+    onActivateOfflineMap={handleActivateOfflineMap}
+    onLoadTrack={(t) => (activeTrack = t)}
   />
   <AboutModal {stats} />
   <WelcomeModal {stats} onOpenPacks={() => (packsModalOpen = true)} />
@@ -374,7 +454,8 @@
     transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
 
-  .fit-btn:hover {
+  .fit-btn:hover,
+  .fit-btn.active {
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
@@ -510,5 +591,33 @@
 
   .about-link:hover {
     text-decoration: underline;
+  }
+
+  .track-pill {
+    position: absolute;
+    top: calc(var(--header-h) + 22px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 14px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-solid);
+    border: 1px solid var(--accent);
+    box-shadow: var(--shadow-md);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12.5px;
+    z-index: 33;
+  }
+
+  .track-pill button {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-muted);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
   }
 </style>

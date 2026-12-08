@@ -324,3 +324,48 @@ export async function importTable(
     photosDir: photosDir ?? null,
   });
 }
+
+// --- Stage 8: GPX/KML & Offline PMTiles ---
+
+export interface TrackWaypointDto {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export interface TrackGeoDto {
+  name: string;
+  points: [number, number][];
+  distance_km: number;
+  waypoints: TrackWaypointDto[];
+}
+
+export interface OfflineMapDto {
+  name: string;
+  file_name: string;
+  path: string;
+  bytes: number;
+}
+
+export async function exportGpx(outputPath: string, springIds?: string[]): Promise<number> {
+  return invoke<number>("export_gpx", {
+    outputPath,
+    springIds: springIds ?? null,
+  });
+}
+
+export async function parseTrackFile(filePath: string): Promise<TrackGeoDto> {
+  return invoke<TrackGeoDto>("parse_track_file", { filePath });
+}
+
+export async function listOfflineMaps(): Promise<OfflineMapDto[]> {
+  return invoke<OfflineMapDto[]>("list_offline_maps");
+}
+
+export async function importOfflineMap(filePath: string): Promise<OfflineMapDto> {
+  return invoke<OfflineMapDto>("import_offline_map", { filePath });
+}
+
+export async function removeOfflineMap(fileName: string): Promise<void> {
+  return invoke<void>("remove_offline_map", { fileName });
+}

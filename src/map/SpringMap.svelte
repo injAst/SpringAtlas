@@ -1,23 +1,38 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import * as maplibregl from "maplibre-gl";
+  import type { StyleSpecification } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
 
-  import type { SpringDto } from "../stores/api";
+  import type { SpringDto, TrackGeoDto } from "../stores/api";
   import { adminStore } from "../stores/admin.svelte";
   import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
   import { BIRSK_CENTER, DEFAULT_ZOOM, toMapCoords } from "./coords";
+  import { registerMapProtocols } from "./offline";
   import { getBasemapStyle, type BasemapId } from "./styles";
 
   interface Props {
     springs: SpringDto[];
     selectedId: string | null;
     basemap: BasemapId;
+    offlineStyle?: StyleSpecification | null;
+    track?: TrackGeoDto | null;
+    rulerActive?: boolean;
     onSelectSpring: (spring: SpringDto) => void;
+    onCloseRuler?: () => void;
   }
 
-  let { springs, selectedId, basemap, onSelectSpring }: Props = $props();
+  let {
+    springs,
+    selectedId,
+    basemap,
+    offlineStyle = null,
+    track = null,
+    rulerActive = false,
+    onSelectSpring,
+    onCloseRuler,
+  }: Props = $props();
 
   const VIEW_STORAGE_KEY = "springatlas.map.view";
   const CLUSTER_RADIUS_PX = 56;
@@ -34,6 +49,133 @@
 
   const activeMarkers: { id: string | null; marker: maplibregl.Marker; inner?: HTMLDivElement }[] = [];
   let draftMarker: maplibregl.Marker | null = null;
+
+  // Линейка расстояний (координаты [lon, lat])
+  let rulerPoints = $state<[number, number][]>([]);
+
+  function haversineMeters([lon1, lat1]: [number, number], [lon2, lat2]: [number, number]): number {
+    const R = 6371008.8;
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  let rulerTotalMeters = $derived.by(() => {
+    let sum = 0;
+    for (let i = 1; i < rulerPoints.length; i++) {
+      sum += haversineMeters(rulerPoints[i - 1], rulerPoints[i]);
+    }
+    return sum;
+  });
+
+  function formatDistance(meters: number): string {
+    if (meters < 1000) return `${Math.round(meters)} м`;
+    return `${(meters / 1000).toFixed(2)} км`;
+  }
+
+  function resolveActiveStyle(bm: BasemapId): string | StyleSpecification {
+    if (bm === "offline" && offlineStyle) return offlineStyle;
+    return getBasemapStyle(bm);
+  }
+
+  function syncOverlayLayers() {
+    if (!mapInstance || !mapInstance.isStyleLoaded()) return;
+
+    // 1. Слой трека GPX / KML
+    const trackFeatures: Array<{
+      type: "Feature";
+      geometry: { type: "LineString"; coordinates: [number, number][] };
+      properties: Record<string, string>;
+    }> =
+      track && track.points.length >= 2
+        ? [
+            {
+              type: "Feature",
+              geometry: { type: "LineString", coordinates: track.points },
+              properties: { name: track.name },
+            },
+          ]
+        : [];
+
+    const trackData = { type: "FeatureCollection" as const, features: trackFeatures };
+    const existingTrack = mapInstance.getSource("gpx-track-src") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (existingTrack) {
+      existingTrack.setData(trackData);
+    } else {
+      mapInstance.addSource("gpx-track-src", { type: "geojson", data: trackData });
+      mapInstance.addLayer({
+        id: "gpx-track-line",
+        type: "line",
+        source: "gpx-track-src",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#0e7490",
+          "line-width": 4,
+          "line-dasharray": [2, 1.5],
+        },
+      });
+    }
+
+    // 2. Слой линейки расстояний
+    const rulerLineFeatures =
+      rulerPoints.length >= 2
+        ? [
+            {
+              type: "Feature" as const,
+              geometry: { type: "LineString" as const, coordinates: rulerPoints },
+              properties: {},
+            },
+          ]
+        : [];
+    const rulerPointFeatures = rulerPoints.map((coord, idx) => ({
+      type: "Feature" as const,
+      geometry: { type: "Point" as const, coordinates: coord },
+      properties: { idx },
+    }));
+
+    const rulerData = {
+      type: "FeatureCollection" as const,
+      features: [...rulerLineFeatures, ...rulerPointFeatures],
+    };
+
+    const existingRuler = mapInstance.getSource("ruler-src") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (existingRuler) {
+      existingRuler.setData(rulerData);
+    } else {
+      mapInstance.addSource("ruler-src", { type: "geojson", data: rulerData });
+      mapInstance.addLayer({
+        id: "ruler-line",
+        type: "line",
+        source: "ruler-src",
+        filter: ["==", "$type", "LineString"],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#f59e0b",
+          "line-width": 3.5,
+        },
+      });
+      mapInstance.addLayer({
+        id: "ruler-pts",
+        type: "circle",
+        source: "ruler-src",
+        filter: ["==", "$type", "Point"],
+        paint: {
+          "circle-radius": 5.5,
+          "circle-color": "#f59e0b",
+          "circle-stroke-width": 2.5,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+    }
+  }
 
   function loadSavedView(): { center: [number, number]; zoom: number } {
     try {
@@ -285,11 +427,40 @@
   // Реактивное переключение подложки карты
   $effect(() => {
     const nextBasemap = basemap;
-    if (mapInstance && currentBasemap && currentBasemap !== nextBasemap) {
+    void offlineStyle;
+    if (mapInstance && currentBasemap && (currentBasemap !== nextBasemap || nextBasemap === "offline")) {
       currentBasemap = nextBasemap;
       tileErrorCount = 0;
-      mapStatus = isOnline ? "loading" : "offline";
-      mapInstance.setStyle(getBasemapStyle(nextBasemap));
+      mapStatus = nextBasemap === "offline" || isOnline ? "loading" : "offline";
+      mapInstance.setStyle(resolveActiveStyle(nextBasemap));
+    }
+  });
+
+  // Реактивное обновление трека GPX/KML и автозум на него
+  $effect(() => {
+    const currentTrack = track;
+    if (mapInstance) {
+      syncOverlayLayers();
+      if (currentTrack && currentTrack.points.length >= 2) {
+        const bounds = new maplibregl.LngLatBounds();
+        for (const pt of currentTrack.points) bounds.extend(pt);
+        mapInstance.fitBounds(bounds, {
+          padding: { top: 96, bottom: 64, left: uiStore.sidebarOpen ? 380 : 60, right: 60 },
+          maxZoom: 15,
+          duration: 650,
+        });
+      }
+    }
+  });
+
+  // Сброс и синхронизация линейки расстояний
+  $effect(() => {
+    void rulerPoints;
+    if (!rulerActive && rulerPoints.length > 0) {
+      rulerPoints = [];
+    }
+    if (mapInstance) {
+      syncOverlayLayers();
     }
   });
 
@@ -321,17 +492,18 @@
     }
   });
 
-  // Курсор-прицел в режиме выбора точки на карте
+  // Курсор-прицел в режиме выбора точки на карте или линейки
   $effect(() => {
     if (!mapInstance) return;
     const canvas = mapInstance.getCanvas();
-    canvas.style.cursor = adminStore.pickingLocation ? "crosshair" : "";
+    canvas.style.cursor = adminStore.pickingLocation || rulerActive ? "crosshair" : "";
   });
 
   onMount(() => {
+    registerMapProtocols();
     const saved = loadSavedView();
     currentBasemap = basemap;
-    if (!isOnline) {
+    if (!isOnline && basemap !== "offline") {
       mapStatus = "offline";
     }
 
@@ -355,7 +527,7 @@
     try {
       const map = new maplibregl.Map({
         container: mapContainer,
-        style: getBasemapStyle(basemap),
+        style: resolveActiveStyle(basemap),
         center: saved.center,
         zoom: saved.zoom,
       });
@@ -363,8 +535,13 @@
       map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
       map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
+      map.on("style.load", () => {
+        syncOverlayLayers();
+      });
+
       map.on("load", () => {
-        if (isOnline) mapStatus = "ready";
+        if (isOnline || basemap === "offline") mapStatus = "ready";
+        syncOverlayLayers();
         renderMarkers();
       });
 
@@ -386,6 +563,8 @@
       map.on("click", (e) => {
         if (adminStore.pickingLocation) {
           adminStore.setPickedLocation(e.lngLat.lat, e.lngLat.lng);
+        } else if (rulerActive) {
+          rulerPoints = [...rulerPoints, [e.lngLat.lng, e.lngLat.lat]];
         }
       });
 
@@ -418,6 +597,31 @@
 
 <div class="map-wrapper">
   <div class="map-canvas" bind:this={mapContainer}></div>
+
+  {#if rulerActive}
+    <div class="ruler-pill" role="status">
+      <span class="ruler-title">Линейка:</span>
+      <strong>{formatDistance(rulerTotalMeters)}</strong>
+      <span class="ruler-hint">({rulerPoints.length} т.)</span>
+      <button
+        type="button"
+        disabled={rulerPoints.length === 0}
+        onclick={() => (rulerPoints = rulerPoints.slice(0, -1))}
+      >
+        Назад
+      </button>
+      <button
+        type="button"
+        disabled={rulerPoints.length === 0}
+        onclick={() => (rulerPoints = [])}
+      >
+        Сброс
+      </button>
+      <button type="button" class="done-btn" onclick={() => onCloseRuler?.()}>
+        Готово
+      </button>
+    </div>
+  {/if}
 
   {#if mapStatus === "loading"}
     <div class="map-loading-pill" role="status">Загрузка карты…</div>
@@ -521,5 +725,54 @@
     font-size: 13px;
     line-height: 1.45;
     color: var(--text-muted);
+  }
+
+  .ruler-pill {
+    position: absolute;
+    top: calc(var(--header-h) + 22px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 8px 14px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-solid);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    z-index: 34;
+  }
+
+  .ruler-title {
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  .ruler-hint {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .ruler-pill button {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-muted);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+  }
+
+  .ruler-pill button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .ruler-pill button.done-btn {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
   }
 </style>
