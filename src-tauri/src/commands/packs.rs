@@ -47,7 +47,12 @@ pub fn preview_pack(
 pub fn apply_pack(
     state: State<'_, AppState>,
     pack_path: String,
+    force: Option<bool>,
 ) -> Result<PackApplyReportDto, String> {
+    let is_force = force.unwrap_or(false);
+    if is_force {
+        require_admin(&state)?;
+    }
     let mut conn = state
         .db
         .lock()
@@ -57,6 +62,7 @@ pub fn apply_pack(
         &state.app_data_dir,
         &state.media_dir,
         Path::new(&pack_path),
+        is_force,
     )
 }
 

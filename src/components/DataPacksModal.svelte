@@ -31,6 +31,7 @@
   let packPreview = $state<PackPreviewDto | null>(null);
   let packApplyReport = $state<PackApplyReportDto | null>(null);
   let packBusy = $state(false);
+  let forceApply = $state(false);
 
   // --- Export .sapx ---
   let exportMode = $state<"full" | "incremental">("full");
@@ -85,6 +86,7 @@
     if (!picked || Array.isArray(picked)) return;
     selectedPackPath = picked;
     packApplyReport = null;
+    forceApply = false;
     packBusy = true;
     try {
       packPreview = await previewPack(picked);
@@ -100,7 +102,7 @@
     if (!selectedPackPath) return;
     packBusy = true;
     try {
-      const report = await applyPack(selectedPackPath);
+      const report = await applyPack(selectedPackPath, adminStore.authenticated && forceApply);
       packApplyReport = report;
       await springsStore.loadSprings();
       uiStore.pushToast(
@@ -291,6 +293,7 @@
           {#if packPreview}
             <div class="preview-box">
               <div class="preview-meta">
+                <span>Всего в пакете: <strong>{packPreview.manifest.counts.springs}</strong> родн. · фото: <strong>{packPreview.manifest.counts.photos}</strong> · замеров: <strong>{packPreview.manifest.counts.measurements}</strong></span>
                 <span>Режим: <strong>{packPreview.manifest.mode}</strong></span>
                 <span>Автор: <strong>{packPreview.manifest.author}</strong></span>
                 <span>Дата: <strong>{packPreview.manifest.exported_at.slice(0, 10)}</strong></span>
@@ -302,6 +305,19 @@
                 <div class="diff-pill deleted">− Удалённых: <strong>{packPreview.deleted}</strong></div>
                 <div class="diff-pill skipped">= Без изменений: <strong>{packPreview.skipped}</strong></div>
               </div>
+
+              {#if packPreview.added + packPreview.updated + packPreview.deleted === 0}
+                <p class="sample-line">
+                  В локальной БД уже установлены эти же или более новые версии записей (по правилу <code>revision</code>).
+                </p>
+              {/if}
+
+              {#if adminStore.authenticated}
+                <label class="force-check">
+                  <input type="checkbox" bind:checked={forceApply} />
+                  <span>Принудительно применить пакет (игнорировать revision / откат)</span>
+                </label>
+              {/if}
 
               {#if packPreview.sample_added.length > 0}
                 <p class="sample-line">Новые: {packPreview.sample_added.join(", ")}</p>
@@ -724,5 +740,16 @@
 
   .full-w {
     width: 100%;
+  }
+
+  .force-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--status-warn);
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
   }
 </style>
