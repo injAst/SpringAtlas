@@ -531,6 +531,7 @@
         style: resolveActiveStyle(basemap),
         center: saved.center,
         zoom: saved.zoom,
+        attributionControl: false,
       });
 
       map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
@@ -804,7 +805,7 @@
   .legend-box {
     position: absolute;
     right: 54px;
-    bottom: 42px;
+    bottom: 12px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);

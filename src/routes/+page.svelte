@@ -444,22 +444,6 @@
   <WelcomeModal {stats} onOpenPacks={() => (packsModalOpen = true)} />
   <Gallery />
   <Toast />
-
-  <footer class="status-bar" aria-label="Статусная строка">
-    <span>v{stats?.app_version ?? "0.1.0"}</span>
-    <span class="sep">·</span>
-    <span>схема v{stats?.schema_version ?? 1}</span>
-    <span class="sep">·</span>
-    <span>родников: <strong>{stats?.total_springs ?? springsStore.springs.length}</strong></span>
-    {#if stats?.last_import_at}
-      <span class="sep">·</span>
-      <span>импорт: {stats.last_import_at.slice(0, 10)}</span>
-    {/if}
-    <span class="sep">·</span>
-    <button type="button" class="about-link" onclick={() => (uiStore.aboutOpen = true)}>
-      О программе
-    </button>
-  </footer>
 </div>
 
 <style>
@@ -784,44 +768,6 @@
     padding: 3px 10px;
     border-radius: var(--radius-pill);
     cursor: pointer;
-  }
-
-  .status-bar {
-    position: absolute;
-    bottom: 12px;
-    left: 50%;
-    transform: translateX(-50%);
-    padding: 5px 13px;
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-sm);
-    backdrop-filter: blur(10px);
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11.5px;
-    color: var(--text-muted);
-    z-index: 14;
-    white-space: nowrap;
-  }
-
-  .status-bar .sep {
-    opacity: 0.45;
-  }
-
-  .about-link {
-    border: none;
-    background: transparent;
-    color: var(--accent);
-    font-size: 11.5px;
-    font-weight: 600;
-    cursor: pointer;
-    padding: 0;
-  }
-
-  .about-link:hover {
-    text-decoration: underline;
   }
 
   .track-pill {
