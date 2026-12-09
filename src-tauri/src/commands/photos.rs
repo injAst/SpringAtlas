@@ -222,3 +222,46 @@ pub fn reorder_photos(
     log_audit(&conn, "reorder_photos", "spring", &spring_id, "Обновлён порядок фото")?;
     Ok(())
 }
+
+#[tauri::command]
+pub fn update_photo_meta(
+    state: State<'_, AppState>,
+    photo_id: String,
+    caption: String,
+    taken_at: Option<String>,
+) -> Result<(), String> {
+    require_admin(&state)?;
+
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
+    ensure_session_backup(&state, &conn)?;
+
+    let spring_id: String = conn
+        .query_row("SELECT spring_id FROM photos WHERE id = ?1", [&photo_id], |r| r.get(0))
+        .map_err(|_| format!("Фото '{photo_id}' не найдено"))?;
+
+    let clean_caption = caption.trim().to_string();
+    let clean_taken = taken_at
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    conn.execute(
+        "UPDATE photos SET caption = ?2, taken_at = ?3 WHERE id = ?1",
+        params![photo_id, clean_caption, clean_taken],
+    )
+    .map_err(|e| format!("Ошибка обновления метаданных фото: {e}"))?;
+
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "UPDATE springs SET updated_at = ?2, revision = revision + 1 WHERE id = ?1",
+        params![spring_id, now],
+    )
+    .map_err(|e| format!("Ошибка обновления revision: {e}"))?;
+
+    log_audit(&conn, "update_photo", "photo", &photo_id, &clean_caption)?;
+    Ok(())
+}

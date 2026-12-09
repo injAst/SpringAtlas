@@ -22,7 +22,7 @@
       </svg>
       <input
         type="search"
-        placeholder="Поиск по названию, описанию…"
+        placeholder="Поиск по названию, тегам, селу…"
         value={springsStore.query}
         oninput={(e) => springsStore.setQueryDebounced((e.currentTarget as HTMLInputElement).value)}
       />
@@ -51,8 +51,19 @@
         <span>Фильтры</span>
       </button>
 
+      <select
+        class="sort-select"
+        aria-label="Сортировка списка"
+        bind:value={springsStore.sortBy}
+      >
+        <option value="name">А–Я</option>
+        <option value="nearest">Ближайшие</option>
+        <option value="date">По дате</option>
+        <option value="measurements">По замерам</option>
+      </select>
+
       <span class="count-label">
-        Найдено: <strong>{springsStore.springs.length}</strong>
+        <strong>{springsStore.springs.length}</strong>
       </span>
 
       {#if springsStore.hasActiveFilters}
@@ -135,10 +146,11 @@
         onAction={() => springsStore.resetFilters()}
       />
     {:else}
-      {#each springsStore.springs as spring (spring.id)}
+      {#each springsStore.sortedSprings as spring (spring.id)}
         <SpringListItem
           {spring}
           selected={springsStore.selectedId === spring.id}
+          distanceKm={springsStore.sortBy === "nearest" ? springsStore.distanceKmTo(spring) : null}
           onSelect={onSelectSpring}
         />
       {/each}
@@ -244,6 +256,18 @@
   .count-label {
     color: var(--text-muted);
     margin-left: auto;
+  }
+
+  .sort-select {
+    padding: 4px 7px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    outline: none;
+    cursor: pointer;
   }
 
   .reset-link {
