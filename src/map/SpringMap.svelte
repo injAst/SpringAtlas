@@ -52,6 +52,7 @@
 
   // Линейка расстояний (координаты [lon, lat])
   let rulerPoints = $state<[number, number][]>([]);
+  let legendOpen = $state(false);
 
   function haversineMeters([lon1, lat1]: [number, number], [lon2, lat2]: [number, number]): number {
     const R = 6371008.8;
@@ -541,12 +542,16 @@
 
       map.on("load", () => {
         if (isOnline || basemap === "offline") mapStatus = "ready";
+        const c = map.getCenter();
+        springsStore.mapCenter = { lat: c.lat, lon: c.lng };
         syncOverlayLayers();
         renderMarkers();
       });
 
       map.on("moveend", () => {
         saveView();
+        const c = map.getCenter();
+        springsStore.mapCenter = { lat: c.lat, lon: c.lng };
         renderMarkers();
       });
 
@@ -626,6 +631,26 @@
   {#if mapStatus === "loading"}
     <div class="map-loading-pill" role="status">Загрузка карты…</div>
   {/if}
+
+  <div class="legend-box" class:open={legendOpen}>
+    <button
+      type="button"
+      class="legend-toggle"
+      onclick={() => (legendOpen = !legendOpen)}
+      aria-expanded={legendOpen}
+    >
+      <span>Легенда</span>
+      <span class="chev">{legendOpen ? "▾" : "▴"}</span>
+    </button>
+    {#if legendOpen}
+      <ul class="legend-list">
+        <li><span class="leg-dot good"></span> Хорошее состояние</li>
+        <li><span class="leg-dot warn"></span> Удовлетв. / внимание</li>
+        <li><span class="leg-dot danger"></span> Угроза / плохое</li>
+        <li><span class="leg-dot cluster"></span> Кластер родников</li>
+      </ul>
+    {/if}
+  </div>
 
   {#if mapStatus === "offline"}
     <div class="offline-overlay" role="status">
@@ -774,5 +799,75 @@
     background: var(--accent);
     border-color: var(--accent);
     color: #ffffff;
+  }
+
+  .legend-box {
+    position: absolute;
+    right: 54px;
+    bottom: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+    backdrop-filter: blur(10px);
+    z-index: 14;
+    overflow: hidden;
+    font-size: 12px;
+  }
+
+  .legend-toggle {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-weight: 600;
+    font-size: 11.5px;
+    padding: 5px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .legend-list {
+    list-style: none;
+    margin: 0;
+    padding: 4px 10px 8px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .legend-list li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .leg-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--accent);
+    border: 2px solid #ffffff;
+  }
+
+  .leg-dot.good {
+    box-shadow: 0 0 0 2px var(--status-good);
+  }
+  .leg-dot.warn {
+    box-shadow: 0 0 0 2px var(--status-warn);
+  }
+  .leg-dot.danger {
+    box-shadow: 0 0 0 2px var(--status-danger);
+  }
+  .leg-dot.cluster {
+    background: linear-gradient(135deg, var(--accent), var(--accent-bright));
+    box-shadow: 0 0 0 1px var(--accent);
   }
 </style>

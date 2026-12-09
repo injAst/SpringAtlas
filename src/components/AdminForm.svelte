@@ -8,6 +8,7 @@
     removePhoto,
     reorderPhotos,
     setCoverPhoto,
+    updatePhotoMeta,
     updateSpring,
     type PhotoDto,
     type SpringInput,
@@ -249,6 +250,17 @@
     }
   }
 
+  async function handleSavePhotoMeta(photo: PhotoDto) {
+    if (!adminStore.editingSpring) return;
+    try {
+      await updatePhotoMeta(photo.id, photo.caption, photo.taken_at);
+      await springsStore.selectSpring(adminStore.editingSpring.spring.id);
+      uiStore.pushToast("Подпись и дата фото сохранены", "success");
+    } catch (err) {
+      uiStore.pushToast(`Ошибка сохранения метаданных: ${err}`, "error");
+    }
+  }
+
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
     formError = "";
@@ -483,7 +495,27 @@
                   {/if}
                 </div>
                 <div class="photo-meta">
-                  <span class="photo-name">{photo.taken_at || photo.file_name.slice(0, 14)}</span>
+                  <div class="photo-meta-inputs">
+                    <input
+                      type="text"
+                      placeholder="Подпись к фото…"
+                      bind:value={photo.caption}
+                    />
+                    <input
+                      type="text"
+                      class="photo-date-input"
+                      placeholder="Дата (ГГГГ-ММ-ДД)"
+                      bind:value={photo.taken_at}
+                    />
+                    <button
+                      type="button"
+                      class="mini-btn active"
+                      title="Сохранить подпись и дату"
+                      onclick={() => handleSavePhotoMeta(photo)}
+                    >
+                      ✓
+                    </button>
+                  </div>
                   <div class="photo-controls">
                     <button
                       type="button"
@@ -699,12 +731,25 @@
     gap: 4px;
   }
 
-  .photo-name {
+  .photo-meta-inputs {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .photo-meta-inputs input {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
     font-size: 11.5px;
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+
+  .photo-meta-inputs .photo-date-input {
+    max-width: 110px;
+    font-family: var(--font-mono);
   }
 
   .photo-controls {

@@ -5,10 +5,16 @@
   interface Props {
     spring: SpringDto;
     selected?: boolean;
+    distanceKm?: number | null;
     onSelect: (spring: SpringDto) => void;
   }
 
-  let { spring, selected = false, onSelect }: Props = $props();
+  let { spring, selected = false, distanceKm = null, onSelect }: Props = $props();
+
+  function formatDist(km: number): string {
+    if (km < 1) return `${Math.round(km * 1000)} м`;
+    return `${km.toFixed(1)} км`;
+  }
 
   let itemEl: HTMLButtonElement | null = null;
   let imgBroken = $state(false);
@@ -47,6 +53,9 @@
   <div class="info">
     <div class="title-row">
       <span class="name">{spring.name}</span>
+      {#if distanceKm !== null}
+        <span class="dist-pill">{formatDist(distanceKm)}</span>
+      {/if}
     </div>
     <div class="meta">
       <span>{spring.district || "Район не указан"}</span>
@@ -124,6 +133,13 @@
     gap: 3px;
   }
 
+  .title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
   .name {
     font-weight: 600;
     font-size: 13.5px;
@@ -132,6 +148,14 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .dist-pill {
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    color: var(--accent);
+    flex-shrink: 0;
   }
 
   .meta {

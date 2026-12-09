@@ -239,12 +239,21 @@
               <button
                 type="button"
                 class="strip-thumb"
+                title={photo.caption || `Фото ${idx + 1}`}
                 onclick={() => uiStore.openLightbox(photos, idx)}
               >
                 <img src={pUrl} alt={photo.caption || `Фото ${idx + 1}`} />
               </button>
             {/if}
           {/each}
+          <button
+            type="button"
+            class="strip-compare-btn"
+            title="Сравнить фотографии разных лет (Было / Стало)"
+            onclick={() => uiStore.openLightbox(photos, 0)}
+          >
+            Было / Стало
+          </button>
         </div>
       {/if}
 
@@ -709,6 +718,18 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  .strip-compare-btn {
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px dashed var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
   }
 
   .tabs {

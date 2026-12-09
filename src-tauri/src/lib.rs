@@ -94,6 +94,7 @@ pub fn run() {
             commands::photos::remove_photo,
             commands::photos::set_cover_photo,
             commands::photos::reorder_photos,
+            commands::photos::update_photo_meta,
             commands::packs::export_pack,
             commands::packs::preview_pack,
             commands::packs::apply_pack,

@@ -92,9 +92,36 @@ pub fn list_springs(conn: &Connection, filter: &SpringFilter) -> Result<Vec<Spri
         .and_then(build_fts_query);
 
     if let Some(q) = fts_query {
-        sql.push_str(" JOIN springs_fts fts ON fts.rowid = s.rowid");
-        conditions.push("springs_fts MATCH ?".to_string());
+        let raw_clean = filter
+            .query
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches(['?', '#', '*'])
+            .trim();
+        let lower = raw_clean.to_lowercase();
+        let mut chars = lower.chars();
+        let capitalized = match chars.next() {
+            Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+            None => String::new(),
+        };
+        let pat_lower = format!("%{lower}%");
+        let pat_cap = format!("%{capitalized}%");
+
+        conditions.push(
+            "(s.rowid IN (SELECT rowid FROM springs_fts WHERE springs_fts MATCH ?) \
+             OR s.tags LIKE ? OR s.tags LIKE ? \
+             OR s.nearest_settlement LIKE ? OR s.nearest_settlement LIKE ? \
+             OR s.district LIKE ? OR s.district LIKE ?)"
+                .to_string(),
+        );
         params.push(Value::Text(q));
+        params.push(Value::Text(pat_lower.clone()));
+        params.push(Value::Text(pat_cap.clone()));
+        params.push(Value::Text(pat_lower.clone()));
+        params.push(Value::Text(pat_cap.clone()));
+        params.push(Value::Text(pat_lower));
+        params.push(Value::Text(pat_cap));
     }
 
     if !filter.include_deleted {

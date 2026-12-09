@@ -227,6 +227,18 @@ export async function reorderPhotos(springId: string, orderedPhotoIds: string[])
   return invoke<void>("reorder_photos", { springId, orderedPhotoIds });
 }
 
+export async function updatePhotoMeta(
+  photoId: string,
+  caption: string,
+  takenAt?: string | null
+): Promise<void> {
+  return invoke<void>("update_photo_meta", {
+    photoId,
+    caption,
+    takenAt: takenAt ?? null,
+  });
+}
+
 // --- Stage 5: Data Packs (.sapx) & Excel/CSV ---
 
 export interface PackCounts {

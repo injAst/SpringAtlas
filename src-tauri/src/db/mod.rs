@@ -145,6 +145,27 @@ mod tests {
         let found = repo::list_springs(&conn, &filter).unwrap();
         assert!(!found.is_empty(), "FTS ?родник должен находить записи");
 
+        // Поиск по тегу и населённому пункту (Этап 10)
+        let by_tag = repo::list_springs(
+            &conn,
+            &SpringFilter {
+                query: Some("купель".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!by_tag.is_empty(), "Поиск по тегу 'купель' должен находить родник");
+
+        let by_settlement = repo::list_springs(
+            &conn,
+            &SpringFilter {
+                query: Some("пономарёвка".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!by_settlement.is_empty(), "Поиск по н.п. 'пономарёвка' должен находить Никольский родник");
+
         // Поиск конкретного родника
         let sokolok = repo::list_springs(
             &conn,

@@ -10,6 +10,18 @@ import {
 import { uiStore } from "./ui.svelte";
 
 export type SanitaryTone = "good" | "warn" | "danger" | "neutral";
+export type SortMode = "name" | "nearest" | "date" | "measurements";
+
+export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371.0088;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 export function getSanitaryTone(state: string): SanitaryTone {
   const s = state.trim().toLowerCase();
@@ -32,6 +44,8 @@ class SpringsStore {
   captage = $state("");
   sanitaryState = $state("");
   onlyWithMeasurements = $state(false);
+  sortBy = $state<SortMode>("name");
+  mapCenter = $state<{ lat: number; lon: number }>({ lat: 55.42, lon: 55.54 });
 
   loading = $state(false);
   loadError = $state<string | null>(null);
@@ -52,6 +66,27 @@ class SpringsStore {
         this.sanitaryState ||
         this.onlyWithMeasurements
     );
+  }
+
+  distanceKmTo(spring: SpringDto): number {
+    return haversineKm(this.mapCenter.lat, this.mapCenter.lon, spring.lat, spring.lon);
+  }
+
+  get sortedSprings(): SpringDto[] {
+    const arr = [...this.springs];
+    if (this.sortBy === "nearest") {
+      arr.sort((a, b) => this.distanceKmTo(a) - this.distanceKmTo(b));
+    } else if (this.sortBy === "date") {
+      arr.sort((a, b) => (b.survey_date ?? "").localeCompare(a.survey_date ?? ""));
+    } else if (this.sortBy === "measurements") {
+      arr.sort(
+        (a, b) =>
+          b.measurements_count - a.measurements_count || a.name.localeCompare(b.name, "ru")
+      );
+    } else {
+      arr.sort((a, b) => a.name.localeCompare(b.name, "ru"));
+    }
+    return arr;
   }
 
   async init() {
