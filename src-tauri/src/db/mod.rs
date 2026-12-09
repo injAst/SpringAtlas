@@ -17,6 +17,7 @@ pub struct AppState {
     pub app_data_dir: PathBuf,
     pub media_dir: PathBuf,
     pub db_path: PathBuf,
+    pub is_portable: bool,
     pub admin_authenticated: Mutex<bool>,
     pub session_backup_done: Mutex<bool>,
 }
@@ -65,9 +66,29 @@ pub fn run_migrations(conn: &Connection) -> Result<(), DbError> {
     Ok(())
 }
 
+pub fn resolve_data_dir(
+    exe_dir: Option<&Path>,
+    default_app_data_dir: PathBuf,
+) -> (PathBuf, bool) {
+    if let Some(dir) = exe_dir {
+        if dir.join("portable.flag").exists() {
+            return (dir.join("SpringAtlasData"), true);
+        }
+    }
+    (default_app_data_dir, false)
+}
+
 pub fn init_app_state(
     app_data_dir: PathBuf,
     seed_source_dir: Option<&Path>,
+) -> Result<AppState, DbError> {
+    init_app_state_with_mode(app_data_dir, seed_source_dir, false)
+}
+
+pub fn init_app_state_with_mode(
+    app_data_dir: PathBuf,
+    seed_source_dir: Option<&Path>,
+    is_portable: bool,
 ) -> Result<AppState, DbError> {
     fs::create_dir_all(&app_data_dir)?;
     let media_dir = app_data_dir.join("media");
@@ -93,6 +114,7 @@ pub fn init_app_state(
         app_data_dir,
         media_dir,
         db_path,
+        is_portable,
         admin_authenticated: Mutex::new(false),
         session_backup_done: Mutex::new(false),
     })
@@ -277,6 +299,32 @@ mod tests {
         assert_eq!(punct.len(), 1014);
 
         drop(conn);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn portable_flag_switches_data_dir() {
+        let dir = temp_dir("portable_flag");
+        let default_dir = dir.join("default_appdata");
+        let exe_dir = dir.join("usb_stick");
+        fs::create_dir_all(&exe_dir).unwrap();
+
+        // Без portable.flag используется стандартная папка
+        let (resolved, is_portable) = resolve_data_dir(Some(&exe_dir), default_dir.clone());
+        assert!(!is_portable);
+        assert_eq!(resolved, default_dir);
+
+        // С portable.flag данные хранятся рядом с .exe в SpringAtlasData
+        fs::write(exe_dir.join("portable.flag"), b"portable").unwrap();
+        let (resolved_p, is_portable_p) = resolve_data_dir(Some(&exe_dir), default_dir.clone());
+        assert!(is_portable_p);
+        assert_eq!(resolved_p, exe_dir.join("SpringAtlasData"));
+
+        let state = init_app_state_with_mode(resolved_p.clone(), None, true).unwrap();
+        assert!(state.is_portable);
+        assert!(resolved_p.join("atlas.db").exists());
+
+        drop(state);
         let _ = fs::remove_dir_all(dir);
     }
 }

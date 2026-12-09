@@ -14,6 +14,7 @@ pub struct AppStatsDto {
     pub last_import_at: Option<String>,
     pub last_export_at: Option<String>,
     pub app_data_dir: String,
+    pub is_portable: bool,
 }
 
 #[tauri::command]
@@ -125,5 +126,6 @@ pub fn get_app_stats(state: State<'_, AppState>) -> Result<AppStatsDto, String> 
         last_import_at,
         last_export_at,
         app_data_dir: crate::db::clean_path(&state.app_data_dir),
+        is_portable: state.is_portable,
     })
 }

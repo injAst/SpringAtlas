@@ -27,6 +27,11 @@
   } from "../stores/api";
   import { springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
+  import {
+    checkGithubRelease,
+    markUpdateChecked,
+    shouldAutoCheckUpdate,
+  } from "../stores/updater";
   import "../styles/app.css";
 
   const BASEMAP_STORAGE_KEY = "springatlas.map.basemap";
@@ -145,7 +150,23 @@
     }
     springsStore.init();
     adminStore.check();
-    refreshStats();
+    refreshStats().then(() => {
+      if (stats && shouldAutoCheckUpdate()) {
+        checkGithubRelease(stats.app_version)
+          .then((res) => {
+            markUpdateChecked();
+            if (res.hasUpdate) {
+              uiStore.pushToast(
+                `Доступна новая версия SpringAtlas v${res.latestVersion} (Меню → О программе)`,
+                "info"
+              );
+            }
+          })
+          .catch(() => {
+            // Тихо игнорируем при отсутствии сети
+          });
+      }
+    });
   });
   function handleWindowClick(e: MouseEvent) {
     if (menuOpen && menuWrapEl && !menuWrapEl.contains(e.target as Node)) {

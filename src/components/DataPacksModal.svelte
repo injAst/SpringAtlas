@@ -8,6 +8,7 @@
     importTable,
     previewPack,
     previewTable,
+    saveTempPackBytes,
     type PackApplyReportDto,
     type PackPreviewDto,
     type TableImportReportDto,
@@ -15,6 +16,7 @@
   } from "../stores/api";
   import { springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
+  import { GITHUB_RELEASES_API } from "../stores/updater";
 
   interface Props {
     openModal: boolean;
@@ -27,11 +29,15 @@
   let activeTab = $state<ModeTab>("import_pack");
 
   // --- Import .sapx ---
+  const REMOTE_PACK_URL_KEY = "springatlas.remotePackUrl";
   let selectedPackPath = $state("");
   let packPreview = $state<PackPreviewDto | null>(null);
   let packApplyReport = $state<PackApplyReportDto | null>(null);
   let packBusy = $state(false);
   let forceApply = $state(false);
+  let remoteUrl = $state(GITHUB_RELEASES_API);
+  let remoteBusy = $state(false);
+  let remoteStatus = $state("");
 
   // --- Export .sapx ---
   let exportMode = $state<"full" | "incremental">("full");
@@ -68,6 +74,13 @@
     if (openModal) {
       packApplyReport = null;
       tableReport = null;
+      remoteStatus = "";
+      try {
+        const saved = localStorage.getItem(REMOTE_PACK_URL_KEY);
+        if (saved) remoteUrl = saved;
+      } catch {
+        // ignore
+      }
     }
   });
 
@@ -95,6 +108,73 @@
       uiStore.pushToast(`Ошибка чтения пакета: ${err}`, "error");
     } finally {
       packBusy = false;
+    }
+  }
+
+  async function handleFetchRemotePack() {
+    const url = remoteUrl.trim();
+    if (!url) {
+      uiStore.pushToast("Укажите ссылку на .sapx или GitHub Releases API", "error");
+      return;
+    }
+    try {
+      localStorage.setItem(REMOTE_PACK_URL_KEY, url);
+    } catch {
+      // ignore
+    }
+
+    remoteBusy = true;
+    remoteStatus = "Проверка источника…";
+    packApplyReport = null;
+    forceApply = false;
+
+    try {
+      let downloadUrl = url;
+      let fileName = "remote-update.sapx";
+
+      if (url.includes("api.github.com/") && url.includes("/releases")) {
+        const metaResp = await fetch(url, {
+          headers: { Accept: "application/vnd.github+json" },
+        });
+        if (!metaResp.ok) {
+          throw new Error(`GitHub ответил кодом ${metaResp.status}`);
+        }
+        const rel = (await metaResp.json()) as {
+          tag_name?: string;
+          assets?: { name: string; browser_download_url: string }[];
+        };
+        const asset = (rel.assets ?? []).find((a) =>
+          a.name.toLowerCase().endsWith(".sapx")
+        );
+        if (!asset) {
+          remoteStatus = `В последнем релизе (${rel.tag_name ?? "latest"}) нет прикреплённого файла .sapx.`;
+          return;
+        }
+        downloadUrl = asset.browser_download_url;
+        fileName = asset.name;
+      } else {
+        const clean = url.split("?")[0];
+        const tail = clean.split("/").pop();
+        if (tail && tail.toLowerCase().endsWith(".sapx")) {
+          fileName = tail;
+        }
+      }
+
+      remoteStatus = `Загрузка ${fileName}…`;
+      const resp = await fetch(downloadUrl);
+      if (!resp.ok) {
+        throw new Error(`Ошибка загрузки файла (HTTP ${resp.status})`);
+      }
+      const buf = await resp.arrayBuffer();
+      const savedPath = await saveTempPackBytes(fileName, Array.from(new Uint8Array(buf)));
+      selectedPackPath = savedPath;
+      packPreview = await previewPack(savedPath);
+      remoteStatus = `Загружен ${fileName} (${formatBytes(buf.byteLength)}). Проверьте изменения ниже.`;
+    } catch (err) {
+      remoteStatus = "";
+      uiStore.pushToast(`Не удалось загрузить .sapx: ${err}`, "error");
+    } finally {
+      remoteBusy = false;
     }
   }
 
@@ -282,11 +362,34 @@
           </p>
 
           <div class="row-actions">
-            <button type="button" class="btn-secondary" onclick={pickPackFile} disabled={packBusy}>
+            <button type="button" class="btn-secondary" onclick={pickPackFile} disabled={packBusy || remoteBusy}>
               Выбрать файл .sapx…
             </button>
             {#if selectedPackPath}
               <span class="file-label">{selectedPackPath.split(/[\\/]/).pop()}</span>
+            {/if}
+          </div>
+
+          <div class="remote-box">
+            <div class="remote-title">Обновление каталога из интернета (опционально)</div>
+            <div class="remote-row">
+              <input
+                type="url"
+                bind:value={remoteUrl}
+                placeholder="Ссылка на .sapx или GitHub Releases API"
+                disabled={remoteBusy}
+              />
+              <button
+                type="button"
+                class="btn-secondary"
+                onclick={handleFetchRemotePack}
+                disabled={remoteBusy || packBusy}
+              >
+                {remoteBusy ? "Загрузка…" : "Проверить свежий .sapx"}
+              </button>
+            </div>
+            {#if remoteStatus}
+              <p class="sample-line">{remoteStatus}</p>
             {/if}
           </div>
 
@@ -622,6 +725,39 @@
     margin: 0;
     font-size: 12.5px;
     color: var(--text-secondary);
+  }
+
+  .remote-box {
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .remote-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-secondary);
+  }
+
+  .remote-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .remote-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    font-size: 12px;
+    color: var(--text);
   }
 
   .sample-line.danger {
