@@ -344,6 +344,7 @@
   }
 
   .modal-head {
+    flex-shrink: 0;
     padding: 14px 18px;
     border-bottom: 1px solid var(--border);
     display: flex;
@@ -366,6 +367,7 @@
   }
 
   .modal-tabs {
+    flex-shrink: 0;
     display: flex;
     gap: 6px;
     padding: 0 18px;
@@ -391,6 +393,8 @@
   }
 
   .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 16px 18px;
     overflow-y: auto;
     display: flex;
@@ -474,9 +478,15 @@
   }
 
   .audit-table th {
+    position: sticky;
+    top: 0;
     background: var(--surface-muted);
     color: var(--text-muted);
     font-weight: 700;
+  }
+
+  .audit-table td.mono {
+    white-space: nowrap;
   }
 
   .pwd-form {
