@@ -37,6 +37,8 @@
   let offlineModalOpen = $state(false);
   let analyticsModalOpen = $state(false);
   let adminToolsModalOpen = $state(false);
+  let menuOpen = $state(false);
+  let menuWrapEl: HTMLDivElement | undefined = $state();
   let rulerActive = $state(false);
   let activeTrack = $state<TrackGeoDto | null>(null);
   let offlineStyle = $state<StyleSpecification | null>(null);
@@ -100,7 +102,9 @@
     }
 
     if (e.key === "Escape") {
-      if (uiStore.welcomeOpen) {
+      if (menuOpen) {
+        menuOpen = false;
+      } else if (uiStore.welcomeOpen) {
         uiStore.dismissWelcome();
       } else if (uiStore.aboutOpen) {
         uiStore.aboutOpen = false;
@@ -143,9 +147,14 @@
     adminStore.check();
     refreshStats();
   });
+  function handleWindowClick(e: MouseEvent) {
+    if (menuOpen && menuWrapEl && !menuWrapEl.contains(e.target as Node)) {
+      menuOpen = false;
+    }
+  }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} onclick={handleWindowClick} />
 
 <div class="app-shell">
   <SpringMap
@@ -185,7 +194,7 @@
         </span>
         <strong>SpringAtlas</strong>
         {#if uiStore.adminMode}
-          <span class="admin-badge">Режим редактирования</span>
+          <span class="admin-badge" title="Активен режим редактирования">Редактор</span>
         {/if}
       </div>
 
@@ -201,7 +210,7 @@
           <line x1="21" y1="3" x2="14" y2="10" />
           <line x1="3" y1="21" x2="10" y2="14" />
         </svg>
-        <span>Показать все</span>
+        <span class="btn-label">Показать все</span>
       </button>
 
       <button
@@ -217,7 +226,7 @@
           <path d="m11.5 9.5 2-2" />
           <path d="m8.5 6.5 2-2" />
         </svg>
-        <span>Линейка</span>
+        <span class="btn-label">Линейка</span>
       </button>
     </div>
 
@@ -229,7 +238,7 @@
             class:active={activeBasemap === bm.id}
             onclick={() => switchBasemap(bm.id)}
           >
-            {bm.label}
+            {bm.id === "osm" ? "OSM" : bm.label}
           </button>
         {/each}
         {#if offlineStyle}
@@ -242,6 +251,24 @@
           </button>
         {/if}
       </div>
+
+      <select
+        class="basemap-select"
+        aria-label="Слой карты"
+        value={activeBasemap}
+        onchange={(e) => {
+          const val = (e.currentTarget as HTMLSelectElement).value as BasemapId;
+          if (val === "offline") activeBasemap = "offline";
+          else switchBasemap(val);
+        }}
+      >
+        {#each BASEMAPS as bm (bm.id)}
+          <option value={bm.id}>{bm.label}</option>
+        {/each}
+        {#if offlineStyle}
+          <option value="offline">Офлайн</option>
+        {/if}
+      </select>
 
       <button
         type="button"
@@ -267,53 +294,106 @@
         {/if}
       </button>
 
-      <button
-        type="button"
-        class="admin-btn"
-        title="Сводная статистика и контроль ПДК"
-        onclick={() => (analyticsModalOpen = true)}
-      >
-        Аналитика
-      </button>
-
-      <button
-        type="button"
-        class="admin-btn"
-        title="Офлайн-карты (.pmtiles), кэш тайлов и GPX/KML навигация"
-        onclick={() => (offlineModalOpen = true)}
-      >
-        GPX / Офлайн
-      </button>
-
-      <button
-        type="button"
-        class="admin-btn"
-        title="Импорт / экспорт пакетов данных (.sapx) и таблиц Excel/CSV"
-        onclick={() => (packsModalOpen = true)}
-      >
-        Пакеты
-      </button>
-
       {#if adminStore.authenticated}
         <button type="button" class="add-spring-btn" onclick={() => adminStore.startCreateFlow()}>
           + Родник
         </button>
-        <button
-          type="button"
-          class="admin-btn"
-          title="Корзина, бэкапы БД, журнал аудита и смена пароля"
-          onclick={() => (adminToolsModalOpen = true)}
-        >
-          Управление
-        </button>
-        <button type="button" class="admin-btn" onclick={() => adminStore.logout()}>
-          Выйти
-        </button>
       {:else}
         <button type="button" class="admin-btn" onclick={() => adminStore.openLoginModal()}>
-          Администратор
+          Войти
         </button>
       {/if}
+
+      <div class="menu-wrap" bind:this={menuWrapEl}>
+        <button
+          type="button"
+          class="admin-btn menu-trigger"
+          class:active={menuOpen}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title="Инструменты и настройки"
+          onclick={() => (menuOpen = !menuOpen)}
+        >
+          <span>Меню</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+
+        {#if menuOpen}
+          <div class="tools-menu" role="menu">
+            <div class="menu-section-label">Инструменты</div>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => {
+                menuOpen = false;
+                analyticsModalOpen = true;
+              }}
+            >
+              <span>Аналитика и контроль ПДК</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => {
+                menuOpen = false;
+                offlineModalOpen = true;
+              }}
+            >
+              <span>Офлайн-карты и GPX / KML</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => {
+                menuOpen = false;
+                packsModalOpen = true;
+              }}
+            >
+              <span>Пакеты данных (.sapx / Excel)</span>
+            </button>
+
+            {#if adminStore.authenticated}
+              <div class="menu-divider"></div>
+              <div class="menu-section-label">Администрирование</div>
+              <button
+                type="button"
+                role="menuitem"
+                onclick={() => {
+                  menuOpen = false;
+                  adminToolsModalOpen = true;
+                }}
+              >
+                <span>Управление БД, бэкапы и аудит</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                class="menu-danger"
+                onclick={() => {
+                  menuOpen = false;
+                  adminStore.logout();
+                }}
+              >
+                <span>Выйти из режима редактирования</span>
+              </button>
+            {/if}
+
+            <div class="menu-divider"></div>
+            <button
+              type="button"
+              role="menuitem"
+              onclick={() => {
+                menuOpen = false;
+                uiStore.aboutOpen = true;
+              }}
+            >
+              <span>О программе</span>
+            </button>
+          </div>
+        {/if}
+      </div>
     </div>
   </header>
 
@@ -413,10 +493,12 @@
   .topbar-right {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    min-width: 0;
   }
 
   .icon-btn {
+    flex-shrink: 0;
     width: 36px;
     height: 36px;
     border-radius: var(--radius-sm);
@@ -462,13 +544,14 @@
     border-radius: var(--radius-pill);
     background: var(--status-warn-bg);
     color: var(--status-warn);
+    white-space: nowrap;
   }
 
   .fit-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 11px;
+    padding: 6px 10px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-strong);
     background: var(--surface-solid);
@@ -476,6 +559,8 @@
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
     transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   }
 
@@ -505,7 +590,21 @@
     padding: 5px 10px;
     border-radius: 9px;
     cursor: pointer;
+    white-space: nowrap;
     transition: background 0.14s ease, color 0.14s ease;
+  }
+
+  .basemap-select {
+    display: none;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
   }
 
   .basemap-switcher button:hover {
@@ -523,13 +622,16 @@
     color: var(--text);
     font-size: 12.5px;
     font-weight: 600;
-    padding: 7px 13px;
+    padding: 7px 12px;
     border-radius: var(--radius-sm);
     cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
     transition: background 0.14s ease, border-color 0.14s ease;
   }
 
-  .admin-btn:hover {
+  .admin-btn:hover,
+  .admin-btn.active {
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
@@ -541,14 +643,118 @@
     color: #ffffff;
     font-size: 12.5px;
     font-weight: 700;
-    padding: 7px 13px;
+    padding: 7px 12px;
     border-radius: var(--radius-sm);
     cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
     transition: background 0.14s ease;
   }
 
   .add-spring-btn:hover {
     background: var(--accent-hover);
+  }
+
+  .menu-wrap {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .menu-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .tools-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 248px;
+    padding: 6px;
+    border-radius: var(--radius-md);
+    background: var(--surface-solid);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-lg);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 40;
+  }
+
+  .menu-section-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    padding: 6px 10px 3px;
+  }
+
+  .menu-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 4px 6px;
+  }
+
+  .tools-menu button {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .tools-menu button:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .tools-menu button.menu-danger {
+    color: var(--status-danger);
+  }
+
+  .tools-menu button.menu-danger:hover {
+    background: var(--status-danger-bg);
+    color: var(--status-danger);
+  }
+
+  @media (max-width: 1180px) {
+    .fit-btn .btn-label {
+      display: none;
+    }
+
+    .fit-btn {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      justify-content: center;
+    }
+  }
+
+  @media (max-width: 980px) {
+    .basemap-switcher {
+      display: none;
+    }
+
+    .basemap-select {
+      display: inline-block;
+    }
+  }
+
+  @media (max-width: 740px) {
+    .brand strong {
+      display: none;
+    }
   }
 
   .pick-banner {

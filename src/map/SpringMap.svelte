@@ -804,7 +804,7 @@
   .legend-box {
     position: absolute;
     right: 54px;
-    bottom: 12px;
+    bottom: 42px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
