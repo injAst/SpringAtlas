@@ -535,7 +535,7 @@
       });
 
       map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "bottom-right");
-      map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+      map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
 
       map.on("style.load", () => {
         syncOverlayLayers();

@@ -1,6 +1,6 @@
 import type { StyleSpecification } from "maplibre-gl";
 
-export type BasemapId = "osm" | "topo" | "satellite" | "vector" | "offline";
+export type BasemapId = "osm" | "topo" | "satellite" | "offline";
 
 export interface BasemapOption {
   id: BasemapId;
@@ -80,7 +80,7 @@ const satelliteStyle: StyleSpecification = {
 export const BASEMAPS: BasemapOption[] = [
   {
     id: "osm",
-    label: "Схема OSM",
+    label: "Схема",
     style: osmRasterStyle,
   },
   {
@@ -92,11 +92,6 @@ export const BASEMAPS: BasemapOption[] = [
     id: "satellite",
     label: "Спутник",
     style: satelliteStyle,
-  },
-  {
-    id: "vector",
-    label: "Вектор",
-    style: "https://tiles.openfreemap.org/styles/liberty",
   },
 ];
 

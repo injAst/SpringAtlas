@@ -100,7 +100,7 @@
   >
     <div class="modal-card" role="presentation" onclick={(e) => e.stopPropagation()}>
       <header class="modal-head">
-        <h3>Офлайн-карты и навигация (GPX / KML)</h3>
+        <h3>Кэш карты и навигация (GPX)</h3>
         <button type="button" class="close-btn" aria-label="Закрыть" onclick={onClose}>×</button>
       </header>
 

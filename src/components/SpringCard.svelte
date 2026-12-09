@@ -8,7 +8,7 @@
   import MeasurementChart from "./MeasurementChart.svelte";
   import Skeleton from "./Skeleton.svelte";
 
-  type TabId = "overview" | "specs" | "measurements" | "route";
+  type TabId = "overview" | "measurements";
   let activeTab = $state<TabId>("overview");
   let confirmDelete = $state(false);
   let deleting = $state(false);
@@ -148,6 +148,33 @@
     }
   }
 
+  async function shareSpring() {
+    if (!spring) return;
+    const mapLink = `https://yandex.ru/maps/?pt=${spring.lon.toFixed(6)},${spring.lat.toFixed(6)}&z=15&l=map`;
+    const loc = [spring.district, spring.nearest_settlement].filter(Boolean).join(" · ");
+    const lines = [
+      `💧 ${spring.name}`,
+      loc ? `📍 ${loc}` : "",
+      spring.sanitary_state ? `Состояние: ${spring.sanitary_state}` : "",
+      `Координаты: ${spring.lat.toFixed(6)}, ${spring.lon.toFixed(6)}`,
+      `Карта: ${mapLink}`,
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      uiStore.pushToast("Карточка родника скопирована — можно отправить в мессенджер", "success");
+    } catch {
+      uiStore.pushToast("Не удалось скопировать текст в буфер", "error");
+    }
+  }
+
+  function filterByTag(tag: string) {
+    springsStore.resetFilters();
+    springsStore.query = tag;
+    springsStore.loadSprings();
+    uiStore.sidebarOpen = true;
+    uiStore.pushToast(`Поиск по тегу #${tag}`, "info");
+  }
+
   async function openInYandexNavigator() {
     if (!spring) return;
     const url = `https://yandex.ru/maps/?pt=${spring.lon.toFixed(6)},${spring.lat.toFixed(6)}&z=15&l=map`;
@@ -265,16 +292,7 @@
           class:active={activeTab === "overview"}
           onclick={() => (activeTab = "overview")}
         >
-          Описание
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "specs"}
-          class:active={activeTab === "specs"}
-          onclick={() => (activeTab = "specs")}
-        >
-          Характеристики
+          Паспорт
         </button>
         <button
           type="button"
@@ -284,15 +302,6 @@
           onclick={() => (activeTab = "measurements")}
         >
           Замеры ({measurements.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "route"}
-          class:active={activeTab === "route"}
-          onclick={() => (activeTab = "route")}
-        >
-          Как добраться
         </button>
       </div>
 
@@ -312,20 +321,18 @@
           {#if parseTags(spring.tags).length > 0}
             <div class="tags-row">
               {#each parseTags(spring.tags) as tag (tag)}
-                <span class="tag-chip">#{tag}</span>
+                <button
+                  type="button"
+                  class="tag-chip"
+                  title={`Показать все родники с тегом #${tag}`}
+                  onclick={() => filterByTag(tag)}
+                >
+                  #{tag}
+                </button>
               {/each}
             </div>
           {/if}
 
-          <div class="meta-footer">
-            {#if spring.survey_date}
-              <span>Обследован: {spring.survey_date}</span>
-            {/if}
-            {#if spring.source}
-              <span>Источник: {spring.source}</span>
-            {/if}
-          </div>
-        {:else if activeTab === "specs"}
           <dl class="spec-grid">
             <div class="spec-row">
               <dt>Тип родника</dt>
@@ -348,14 +355,29 @@
               <dd>{spring.seasonality || "—"}</dd>
             </div>
             <div class="spec-row">
-              <dt>Район</dt>
-              <dd>{spring.district || "—"}</dd>
-            </div>
-            <div class="spec-row">
               <dt>Ближайший н.п.</dt>
               <dd>{spring.nearest_settlement || "—"}</dd>
             </div>
           </dl>
+
+          <div class="coords-card">
+            <div class="coords-head">
+              <span class="coords-label">Координаты WGS-84</span>
+              <button type="button" class="coords-copy-btn" onclick={copyCoords}>
+                Копировать
+              </button>
+            </div>
+            <code class="coords-val">{spring.lat.toFixed(6)}, {spring.lon.toFixed(6)}</code>
+          </div>
+
+          <div class="meta-footer">
+            {#if spring.survey_date}
+              <span>Обследован: {spring.survey_date}</span>
+            {/if}
+            {#if spring.source}
+              <span>Источник: {spring.source}</span>
+            {/if}
+          </div>
         {:else if activeTab === "measurements"}
           {#if adminStore.authenticated}
             <div class="m-admin-bar">
@@ -438,16 +460,6 @@
               </tbody>
             </table>
           {/if}
-        {:else if activeTab === "route"}
-          <div class="coords-card">
-            <span class="coords-label">Координаты WGS-84 (широта, долгота)</span>
-            <code class="coords-val">{spring.lat.toFixed(6)}, {spring.lon.toFixed(6)}</code>
-          </div>
-
-          <p class="muted-note">
-            Ближайший населённый пункт: <strong>{spring.nearest_settlement || "не указан"}</strong>
-            ({spring.district || "РБ"}).
-          </p>
         {/if}
       </div>
 
@@ -477,8 +489,8 @@
       {/if}
 
       <footer class="card-actions">
-        <button type="button" class="btn-secondary" onclick={copyCoords}>
-          Координаты
+        <button type="button" class="btn-secondary" onclick={shareSpring}>
+          Поделиться
         </button>
         <button type="button" class="btn-secondary" onclick={() => window.print()}>
           Печать / PDF
@@ -799,12 +811,43 @@
   }
 
   .tag-chip {
+    border: 1px solid transparent;
     font-size: 11.5px;
     font-weight: 600;
     padding: 3px 9px;
     border-radius: var(--radius-pill);
     background: var(--surface-muted);
     color: var(--text-secondary);
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .tag-chip:hover {
+    background: var(--accent-soft);
+    border-color: rgba(14, 116, 144, 0.35);
+    color: var(--accent);
+  }
+
+  .coords-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .coords-copy-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .coords-copy-btn:hover {
+    background: var(--accent-soft);
   }
 
   .meta-footer {

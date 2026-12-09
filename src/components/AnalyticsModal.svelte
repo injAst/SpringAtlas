@@ -1,6 +1,7 @@
 <script lang="ts">
   import { save } from "@tauri-apps/plugin-dialog";
   import { exportCsv, getAnalytics, type AnalyticsDto } from "../stores/api";
+  import { springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
 
   interface Props {
@@ -32,6 +33,18 @@
 
   function maxCount(items: { count: number }[]): number {
     return Math.max(1, ...items.map((i) => i.count));
+  }
+
+  function applyFilterAndClose(kind: "district" | "sanitary" | "captage", label: string) {
+    if (!label || label === "Не указано") return;
+    springsStore.resetFilters();
+    if (kind === "district") springsStore.district = label;
+    if (kind === "sanitary") springsStore.sanitaryState = label;
+    if (kind === "captage") springsStore.captage = label;
+    springsStore.loadSprings();
+    uiStore.sidebarOpen = true;
+    onClose();
+    uiStore.pushToast(`Применён фильтр: ${label}`, "info");
   }
 
   async function handleExportCsv() {
@@ -93,9 +106,14 @@
 
           <div class="charts-grid">
             <section class="chart-box">
-              <h4>По районам</h4>
+              <h4>По районам <span class="hint">клик для фильтра</span></h4>
               {#each data.by_district as row (row.label)}
-                <div class="bar-row">
+                <button
+                  type="button"
+                  class="bar-row clickable"
+                  disabled={row.label === "Не указано"}
+                  onclick={() => applyFilterAndClose("district", row.label)}
+                >
                   <div class="bar-meta">
                     <span>{row.label}</span>
                     <strong>{row.count}</strong>
@@ -106,14 +124,19 @@
                       style:width={`${(row.count / maxCount(data.by_district)) * 100}%`}
                     ></div>
                   </div>
-                </div>
+                </button>
               {/each}
             </section>
 
             <section class="chart-box">
-              <h4>Санитарное состояние</h4>
+              <h4>Санитарное состояние <span class="hint">клик для фильтра</span></h4>
               {#each data.by_sanitary_state as row (row.label)}
-                <div class="bar-row">
+                <button
+                  type="button"
+                  class="bar-row clickable"
+                  disabled={row.label === "Не указано"}
+                  onclick={() => applyFilterAndClose("sanitary", row.label)}
+                >
                   <div class="bar-meta">
                     <span>{row.label}</span>
                     <strong>{row.count}</strong>
@@ -124,14 +147,19 @@
                       style:width={`${(row.count / maxCount(data.by_sanitary_state)) * 100}%`}
                     ></div>
                   </div>
-                </div>
+                </button>
               {/each}
             </section>
 
             <section class="chart-box">
-              <h4>Обустройство (каптаж)</h4>
+              <h4>Обустройство (каптаж) <span class="hint">клик для фильтра</span></h4>
               {#each data.by_captage as row (row.label)}
-                <div class="bar-row">
+                <button
+                  type="button"
+                  class="bar-row clickable"
+                  disabled={row.label === "Не указано"}
+                  onclick={() => applyFilterAndClose("captage", row.label)}
+                >
                   <div class="bar-meta">
                     <span>{row.label}</span>
                     <strong>{row.count}</strong>
@@ -142,7 +170,7 @@
                       style:width={`${(row.count / maxCount(data.by_captage)) * 100}%`}
                     ></div>
                   </div>
-                </div>
+                </button>
               {/each}
             </section>
 
@@ -299,12 +327,42 @@
     margin: 0 0 2px;
     font-size: 13px;
     font-weight: 700;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .chart-box .hint {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-muted);
   }
 
   .bar-row {
     display: flex;
     flex-direction: column;
     gap: 3px;
+  }
+
+  .bar-row.clickable {
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 4px 6px;
+    margin: -4px -6px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.12s ease;
+  }
+
+  .bar-row.clickable:hover:not(:disabled) {
+    background: var(--accent-soft);
+  }
+
+  .bar-row.clickable:disabled {
+    cursor: default;
   }
 
   .bar-meta {

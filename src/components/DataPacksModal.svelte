@@ -314,7 +314,7 @@
   >
     <div class="modal-card" role="presentation" onclick={(e) => e.stopPropagation()}>
       <header class="modal-head">
-        <h3>Пакеты данных (.sapx) и таблицы</h3>
+        <h3>{adminStore.authenticated ? "Пакеты данных (.sapx) и таблицы" : "Обновление каталога"}</h3>
         <button type="button" class="close-btn" aria-label="Закрыть" onclick={onClose}>×</button>
       </header>
 
@@ -353,44 +353,66 @@
       <div class="modal-body">
         {#if activeTab === "import_pack"}
           <p class="desc">
-            Обновляйте локальный каталог родников без интернета и сервера. Перед применением автоматически создаётся резервная копия БД.
+            Обновляйте локальный каталог родников из интернета или из файла <code>.sapx</code>. Перед применением автоматически создаётся резервная копия БД.
           </p>
 
-          <div class="row-actions">
-            <button type="button" class="btn-secondary" onclick={pickPackFile} disabled={packBusy || remoteBusy}>
-              Выбрать файл .sapx…
-            </button>
-            {#if selectedPackPath}
-              <span class="file-label">{selectedPackPath.split(/[\\/]/).pop()}</span>
-            {/if}
-          </div>
+          {#if adminStore.authenticated}
+            <div class="row-actions">
+              <button type="button" class="btn-secondary" onclick={pickPackFile} disabled={packBusy || remoteBusy}>
+                Выбрать файл .sapx…
+              </button>
+              {#if selectedPackPath}
+                <span class="file-label">{selectedPackPath.split(/[\\/]/).pop()}</span>
+              {/if}
+            </div>
 
-          <div class="remote-box">
-            <div class="remote-title">Обновление каталога из интернета</div>
-            <div class="remote-row">
-              {#if adminStore.authenticated}
+            <div class="remote-box">
+              <div class="remote-title">Обновление каталога из интернета</div>
+              <div class="remote-row">
                 <input
                   type="url"
                   bind:value={remoteUrl}
                   placeholder="Ссылка на .sapx или GitHub Releases API"
                   disabled={remoteBusy}
                 />
-              {:else}
-                <span class="remote-hint">Загрузить последний пакет родников, если доступно подключение к сети.</span>
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  onclick={handleFetchRemotePack}
+                  disabled={remoteBusy || packBusy}
+                >
+                  {remoteBusy ? "Загрузка…" : "Обновить из интернета"}
+                </button>
+              </div>
+              {#if remoteStatus}
+                <p class="sample-line">{remoteStatus}</p>
               {/if}
+            </div>
+          {:else}
+            <div class="row-actions">
               <button
                 type="button"
-                class="btn-secondary"
+                class="btn-primary"
                 onclick={handleFetchRemotePack}
                 disabled={remoteBusy || packBusy}
               >
-                {remoteBusy ? "Загрузка…" : "Обновить из интернета"}
+                {remoteBusy ? "Проверка и загрузка…" : "Обновить из интернета"}
+              </button>
+              <button
+                type="button"
+                class="btn-secondary"
+                onclick={pickPackFile}
+                disabled={packBusy || remoteBusy}
+              >
+                Загрузить файл .sapx с диска…
               </button>
             </div>
             {#if remoteStatus}
               <p class="sample-line">{remoteStatus}</p>
+            {:else if selectedPackPath}
+              <p class="sample-line">Выбран файл: <strong class="file-label">{selectedPackPath.split(/[\\/]/).pop()}</strong></p>
             {/if}
-          </div>
+          {/if}
 
           {#if packPreview}
             <div class="preview-box">
@@ -446,14 +468,6 @@
             <div class="report-box">
               <strong>Импорт завершён:</strong>
               добавлено {packApplyReport.added}, обновлено {packApplyReport.updated}, скрыто {packApplyReport.deleted}, скопировано медиафайлов: {packApplyReport.media_copied}.
-            </div>
-          {/if}
-
-          {#if !adminStore.authenticated}
-            <div class="divider-row">
-              <button type="button" class="btn-secondary" onclick={handleExportCsv} disabled={exportBusy}>
-                Экспортировать каталог в CSV
-              </button>
             </div>
           {/if}
         {:else if activeTab === "export_pack"}
@@ -759,13 +773,6 @@
     color: var(--text);
   }
 
-  .remote-hint {
-    flex: 1;
-    font-size: 12.5px;
-    color: var(--text-muted);
-    line-height: 1.4;
-  }
-
   .sample-line.danger {
     color: var(--status-danger);
   }
@@ -852,11 +859,6 @@
     color: var(--status-danger);
     max-height: 120px;
     overflow-y: auto;
-  }
-
-  .divider-row {
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
   }
 
   .btn-primary,

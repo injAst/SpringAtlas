@@ -40,7 +40,7 @@
   class:selected
   onclick={() => onSelect(spring)}
 >
-  <div class="thumb" class:has-img={Boolean(thumbUrl) && !imgBroken}>
+  <div class="thumb tone-ring-{tone}" class:has-img={Boolean(thumbUrl) && !imgBroken}>
     {#if thumbUrl && !imgBroken}
       <img src={thumbUrl} alt={spring.name} loading="lazy" onerror={() => (imgBroken = true)} />
     {:else}
@@ -118,6 +118,30 @@
     box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
   }
 
+  .thumb.tone-ring-good:not(.has-img) {
+    background: linear-gradient(135deg, #0d9488, #14b8a6);
+  }
+
+  .thumb.tone-ring-warn:not(.has-img) {
+    background: linear-gradient(135deg, #d97706, #f59e0b);
+  }
+
+  .thumb.tone-ring-danger:not(.has-img) {
+    background: linear-gradient(135deg, #dc2626, #ef4444);
+  }
+
+  .thumb.tone-ring-good.has-img {
+    border-color: var(--status-good);
+  }
+
+  .thumb.tone-ring-warn.has-img {
+    border-color: var(--status-warn);
+  }
+
+  .thumb.tone-ring-danger.has-img {
+    border-color: var(--status-danger);
+  }
+
   .thumb img {
     width: 100%;
     height: 100%;
@@ -172,17 +196,20 @@
 
   .badges {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow: hidden;
     gap: 4px;
     margin-top: 3px;
   }
 
   .badge {
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
-    padding: 2px 7px;
+    padding: 2px 6px;
     border-radius: var(--radius-pill);
     line-height: 1.3;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .tone-good {

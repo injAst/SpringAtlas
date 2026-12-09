@@ -259,7 +259,7 @@
             class:active={activeBasemap === bm.id}
             onclick={() => switchBasemap(bm.id)}
           >
-            {bm.id === "osm" ? "OSM" : bm.label}
+            {bm.label}
           </button>
         {/each}
         {#if offlineStyle}
@@ -362,7 +362,7 @@
                 offlineModalOpen = true;
               }}
             >
-              <span>Офлайн-карты и GPX / KML</span>
+              <span>Кэш карты и навигация (GPX)</span>
             </button>
             <button
               type="button"
@@ -372,7 +372,7 @@
                 packsModalOpen = true;
               }}
             >
-              <span>Пакеты данных (.sapx / Excel)</span>
+              <span>{adminStore.authenticated ? "Пакеты данных (.sapx / Excel)" : "Обновление каталога (.sapx)"}</span>
             </button>
 
             {#if adminStore.authenticated}
