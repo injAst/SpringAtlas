@@ -2,9 +2,11 @@ export const GITHUB_RELEASES_API =
   "https://api.github.com/repos/injAst/SpringAtlas/releases/latest";
 
 export interface ReleaseAssetInfo {
+  id?: number;
   name: string;
   browser_download_url: string;
   size: number;
+  updated_at?: string;
 }
 
 export interface UpdateCheckResult {
@@ -16,9 +18,33 @@ export interface UpdateCheckResult {
   publishedAt: string | null;
   installerUrl: string | null;
   sapxAsset: ReleaseAssetInfo | null;
+  hasNewSapx: boolean;
 }
 
 const LAST_CHECK_KEY = "springatlas.updater.lastCheckAt";
+const LAST_SAPX_SIG_KEY = "springatlas.updater.lastAppliedSapxSig";
+
+export function sapxSignature(asset: ReleaseAssetInfo): string {
+  return `${asset.id ?? ""}:${asset.name}:${asset.updated_at ?? asset.size}`;
+}
+
+export function isSapxAlreadyApplied(asset: ReleaseAssetInfo | null): boolean {
+  if (!asset) return true;
+  try {
+    return localStorage.getItem(LAST_SAPX_SIG_KEY) === sapxSignature(asset);
+  } catch {
+    return false;
+  }
+}
+
+export function markSapxApplied(asset: ReleaseAssetInfo | null): void {
+  if (!asset) return;
+  try {
+    localStorage.setItem(LAST_SAPX_SIG_KEY, sapxSignature(asset));
+  } catch {
+    // ignore
+  }
+}
 
 export function parseSemver(raw: string): [number, number, number] {
   const m = raw.match(/(\d+)\.(\d+)\.(\d+)/);
@@ -71,19 +97,13 @@ export async function checkGithubRelease(currentVersion: string): Promise<Update
     publishedAt: data.published_at ?? null,
     installerUrl: installer?.browser_download_url ?? null,
     sapxAsset,
+    hasNewSapx: Boolean(sapxAsset) && !isSapxAlreadyApplied(sapxAsset),
   };
 }
 
 export function shouldAutoCheckUpdate(): boolean {
   if (typeof navigator !== "undefined" && !navigator.onLine) return false;
-  try {
-    const raw = localStorage.getItem(LAST_CHECK_KEY);
-    if (!raw) return true;
-    const elapsedMs = Date.now() - Number(raw);
-    return Number.isNaN(elapsedMs) || elapsedMs > 24 * 60 * 60 * 1000;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 export function markUpdateChecked(): void {

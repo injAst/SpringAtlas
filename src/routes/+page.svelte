@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import type { StyleSpecification } from "maplibre-gl";
   import { onMount } from "svelte";
 
@@ -31,6 +32,7 @@
     checkGithubRelease,
     markUpdateChecked,
     shouldAutoCheckUpdate,
+    type UpdateCheckResult,
   } from "../stores/updater";
   import "../styles/app.css";
 
@@ -39,6 +41,9 @@
   let springMap: SpringMap;
   let activeBasemap: BasemapId = $state("osm");
   let packsModalOpen = $state(false);
+  let packsAutoFetch = $state(false);
+  let updateBanner = $state<UpdateCheckResult | null>(null);
+  let bannerDismissed = $state(false);
   let offlineModalOpen = $state(false);
   let analyticsModalOpen = $state(false);
   let adminToolsModalOpen = $state(false);
@@ -155,11 +160,8 @@
         checkGithubRelease(stats.app_version)
           .then((res) => {
             markUpdateChecked();
-            if (res.hasUpdate) {
-              uiStore.pushToast(
-                `Доступна новая версия SpringAtlas v${res.latestVersion} (Меню → О программе)`,
-                "info"
-              );
+            if (res.hasUpdate || res.hasNewSapx) {
+              updateBanner = res;
             }
           })
           .catch(() => {
@@ -425,6 +427,42 @@
     </div>
   {/if}
 
+  {#if updateBanner && !bannerDismissed && !adminStore.pickingLocation && !rulerActive}
+    <div class="update-banner" role="status">
+      {#if updateBanner.hasUpdate}
+        <span>Доступна новая версия <strong>v{updateBanner.latestVersion}</strong></span>
+        <button
+          type="button"
+          class="ub-primary"
+          onclick={() => openUrl(updateBanner!.installerUrl ?? updateBanner!.releaseUrl)}
+        >
+          Скачать
+        </button>
+      {/if}
+      {#if updateBanner.hasNewSapx && updateBanner.sapxAsset}
+        <span>Новый пакет каталога: <strong>{updateBanner.sapxAsset.name}</strong></span>
+        <button
+          type="button"
+          class="ub-primary"
+          onclick={() => {
+            packsAutoFetch = true;
+            packsModalOpen = true;
+          }}
+        >
+          Обновить каталог
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="ub-close"
+        aria-label="Скрыть уведомление"
+        onclick={() => (bannerDismissed = true)}
+      >
+        ×
+      </button>
+    </div>
+  {/if}
+
   {#if activeTrack && !rulerActive && !adminStore.pickingLocation}
     <div class="track-pill" role="status">
       <span>Трек: <strong>{activeTrack.name}</strong> ({activeTrack.distance_km.toFixed(2)} км)</span>
@@ -441,9 +479,16 @@
   <AdminLoginModal />
   <DataPacksModal
     openModal={packsModalOpen}
+    autoFetchRemote={packsAutoFetch}
     onClose={() => {
       packsModalOpen = false;
+      packsAutoFetch = false;
       refreshStats();
+    }}
+    onRemotePackApplied={() => {
+      if (updateBanner) {
+        updateBanner = { ...updateBanner, hasNewSapx: false };
+      }
     }}
   />
   <OfflineMapsModal
@@ -817,5 +862,49 @@
     padding: 2px 9px;
     border-radius: var(--radius-pill);
     cursor: pointer;
+  }
+
+  .update-banner {
+    position: absolute;
+    top: calc(var(--header-h) + 20px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 7px 12px 7px 14px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-solid);
+    border: 1px solid var(--accent);
+    box-shadow: var(--shadow-lg);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--text);
+    z-index: 34;
+    white-space: nowrap;
+  }
+
+  .ub-primary {
+    border: none;
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+  }
+
+  .ub-primary:hover {
+    background: var(--accent-hover);
+  }
+
+  .ub-close {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
   }
 </style>

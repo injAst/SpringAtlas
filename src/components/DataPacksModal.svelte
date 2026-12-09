@@ -16,14 +16,25 @@
   } from "../stores/api";
   import { springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
-  import { GITHUB_RELEASES_API } from "../stores/updater";
+  import {
+    GITHUB_RELEASES_API,
+    markSapxApplied,
+    type ReleaseAssetInfo,
+  } from "../stores/updater";
 
   interface Props {
     openModal: boolean;
+    autoFetchRemote?: boolean;
     onClose: () => void;
+    onRemotePackApplied?: () => void;
   }
 
-  let { openModal, onClose }: Props = $props();
+  let {
+    openModal,
+    autoFetchRemote = false,
+    onClose,
+    onRemotePackApplied,
+  }: Props = $props();
 
   type ModeTab = "import_pack" | "export_pack" | "table_import";
   let activeTab = $state<ModeTab>("import_pack");
@@ -38,6 +49,7 @@
   let remoteUrl = $state(GITHUB_RELEASES_API);
   let remoteBusy = $state(false);
   let remoteStatus = $state("");
+  let fetchedRemoteAsset = $state<ReleaseAssetInfo | null>(null);
 
   // --- Export .sapx ---
   let exportMode = $state<"full" | "incremental">("full");
@@ -80,6 +92,10 @@
         if (saved) remoteUrl = saved;
       } catch {
         // ignore
+      }
+      if (autoFetchRemote && !remoteBusy) {
+        activeTab = "import_pack";
+        handleFetchRemotePack();
       }
     }
   });
@@ -141,7 +157,7 @@
         }
         const rel = (await metaResp.json()) as {
           tag_name?: string;
-          assets?: { name: string; browser_download_url: string }[];
+          assets?: ReleaseAssetInfo[];
         };
         const asset = (rel.assets ?? []).find((a) =>
           a.name.toLowerCase().endsWith(".sapx")
@@ -150,6 +166,7 @@
           remoteStatus = `В последнем релизе (${rel.tag_name ?? "latest"}) нет прикреплённого файла .sapx.`;
           return;
         }
+        fetchedRemoteAsset = asset;
         downloadUrl = asset.browser_download_url;
         fileName = asset.name;
       } else {
@@ -179,6 +196,10 @@
     try {
       const report = await applyPack(selectedPackPath, adminStore.authenticated && forceApply);
       packApplyReport = report;
+      if (fetchedRemoteAsset) {
+        markSapxApplied(fetchedRemoteAsset);
+        onRemotePackApplied?.();
+      }
       await springsStore.loadSprings();
       uiStore.pushToast(
         `Пакет применён: +${report.added} ~${report.updated} −${report.deleted}`,

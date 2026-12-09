@@ -1,4 +1,4 @@
-const CACHE_NAME = "springatlas-field-v1";
+const CACHE_NAME = "springatlas-field-v2.0.1";
 const ASSETS = [
   "./",
   "./index.html",
