@@ -109,6 +109,7 @@ export interface AppStatsDto {
   last_import_at: string | null;
   last_export_at: string | null;
   app_data_dir: string;
+  is_portable: boolean;
 }
 
 export async function getAppStats(): Promise<AppStatsDto> {
@@ -318,6 +319,10 @@ export async function applyPack(
   force = false
 ): Promise<PackApplyReportDto> {
   return invoke<PackApplyReportDto>("apply_pack", { packPath, force });
+}
+
+export async function saveTempPackBytes(fileName: string, bytes: number[]): Promise<string> {
+  return invoke<string>("save_temp_pack_bytes", { fileName, bytes });
 }
 
 export async function exportCsv(outputPath: string): Promise<number> {

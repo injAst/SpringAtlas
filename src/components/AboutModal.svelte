@@ -1,12 +1,36 @@
 <script lang="ts">
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import type { AppStatsDto } from "../stores/api";
   import { uiStore } from "../stores/ui.svelte";
+  import {
+    checkGithubRelease,
+    markUpdateChecked,
+    type UpdateCheckResult,
+  } from "../stores/updater";
 
   interface Props {
     stats: AppStatsDto | null;
   }
 
   let { stats }: Props = $props();
+
+  let checking = $state(false);
+  let updateResult = $state<UpdateCheckResult | null>(null);
+  let updateError = $state("");
+
+  async function handleCheckUpdates() {
+    checking = true;
+    updateError = "";
+    try {
+      const res = await checkGithubRelease(stats?.app_version ?? "1.0.1");
+      updateResult = res;
+      markUpdateChecked();
+    } catch (err) {
+      updateError = err instanceof Error ? err.message : String(err);
+    } finally {
+      checking = false;
+    }
+  }
 </script>
 
 {#if uiStore.aboutOpen}
@@ -53,10 +77,57 @@
             <dd>{stats?.last_import_at ? stats.last_import_at.slice(0, 16).replace("T", " ") : "не выполнялся"}</dd>
           </div>
           <div>
+            <dt>Режим хранения</dt>
+            <dd>{stats?.is_portable ? "Портативный (portable.flag)" : "Стандартный (AppData)"}</dd>
+          </div>
+          <div>
             <dt>Папка данных</dt>
             <dd class="mono-path">{stats?.app_data_dir ?? "—"}</dd>
           </div>
         </dl>
+
+        <div class="update-box">
+          <div class="update-row">
+            <strong>Обновления программы</strong>
+            <button
+              type="button"
+              class="btn-check"
+              disabled={checking}
+              onclick={handleCheckUpdates}
+            >
+              {checking ? "Проверка…" : "Проверить обновления"}
+            </button>
+          </div>
+
+          {#if updateError}
+            <p class="update-err">Не удалось проверить: {updateError}</p>
+          {:else if updateResult}
+            {#if updateResult.hasUpdate}
+              <p class="update-new">
+                Доступна новая версия <strong>v{updateResult.latestVersion}</strong>!
+                <button
+                  type="button"
+                  class="link-btn"
+                  onclick={() => openUrl(updateResult!.installerUrl ?? updateResult!.releaseUrl)}
+                >
+                  Скачать установщик
+                </button>
+                ·
+                <button
+                  type="button"
+                  class="link-btn"
+                  onclick={() => openUrl(updateResult!.releaseUrl)}
+                >
+                  Страница релиза
+                </button>
+              </p>
+            {:else}
+              <p class="update-ok">
+                Установлена актуальная версия (v{updateResult.currentVersion}).
+              </p>
+            {/if}
+          {/if}
+        </div>
 
         <div class="credits">
           <strong>Источники и лицензии</strong>
@@ -220,5 +291,69 @@
     padding: 8px 16px;
     border-radius: var(--radius-sm);
     cursor: pointer;
+  }
+
+  .update-box {
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .update-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+
+  .btn-check {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+
+  .btn-check:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .update-ok {
+    margin: 0;
+    font-size: 12px;
+    color: var(--status-good);
+    font-weight: 600;
+  }
+
+  .update-new {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text);
+  }
+
+  .update-err {
+    margin: 0;
+    font-size: 12px;
+    color: var(--status-danger);
+  }
+
+  .link-btn {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: underline;
   }
 </style>

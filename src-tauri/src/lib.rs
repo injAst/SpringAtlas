@@ -54,13 +54,27 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let app_data_dir = app
+            let default_app_data_dir = app
                 .path()
                 .app_data_dir()
                 .map_err(|e| format!("Не удалось определить папку данных приложения: {e}"))?;
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+            let (app_data_dir, is_portable) =
+                db::resolve_data_dir(exe_dir.as_deref(), default_app_data_dir);
             let seed_dir = resolve_seed_dir(app);
-            let state = db::init_app_state(app_data_dir, seed_dir.as_deref())
-                .map_err(|e| format!("Ошибка инициализации БД: {e}"))?;
+            let state = db::init_app_state_with_mode(
+                app_data_dir,
+                seed_dir.as_deref(),
+                is_portable,
+            )
+            .map_err(|e| format!("Ошибка инициализации БД: {e}"))?;
+            if is_portable {
+                let _ = app
+                    .asset_protocol_scope()
+                    .allow_directory(&state.app_data_dir, true);
+            }
             app.manage(state);
             Ok(())
         })
@@ -98,6 +112,7 @@ pub fn run() {
             commands::packs::export_pack,
             commands::packs::preview_pack,
             commands::packs::apply_pack,
+            commands::packs::save_temp_pack_bytes,
             commands::packs::export_csv,
             commands::import_excel::preview_table,
             commands::import_excel::import_table,
