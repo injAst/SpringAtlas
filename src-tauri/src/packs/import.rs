@@ -190,6 +190,7 @@ pub fn apply_pack(
     app_data_dir: &Path,
     media_dir: &Path,
     pack_path: &Path,
+    force: bool,
 ) -> Result<PackApplyReportDto, String> {
     let loaded = read_pack_json(pack_path)?;
 
@@ -220,7 +221,7 @@ pub fn apply_pack(
                 }
             }
             Some((local_rev, local_del)) => {
-                if s.revision > *local_rev {
+                if force || s.revision > *local_rev {
                     if s.deleted_at.is_some() && local_del.is_none() {
                         deleted += 1;
                     } else if s.deleted_at.is_none() {
@@ -435,7 +436,7 @@ mod tests {
             let mut uconn = user_state.db.lock().unwrap();
             let prev = preview_pack(&uconn, &full_pack).unwrap();
             assert_eq!(prev.added, 14);
-            let applied = apply_pack(&mut uconn, &user_dir, &user_state.media_dir, &full_pack).unwrap();
+            let applied = apply_pack(&mut uconn, &user_dir, &user_state.media_dir, &full_pack, false).unwrap();
             assert_eq!(applied.added, 14);
             assert_eq!(
                 repo::list_springs(&uconn, &SpringFilter::default()).unwrap().len(),
@@ -443,7 +444,7 @@ mod tests {
             );
 
             // Повторный импорт того же пакета не создаёт дублей
-            let applied_again = apply_pack(&mut uconn, &user_dir, &user_state.media_dir, &full_pack).unwrap();
+            let applied_again = apply_pack(&mut uconn, &user_dir, &user_state.media_dir, &full_pack, false).unwrap();
             assert_eq!(applied_again.added, 0);
             assert_eq!(applied_again.updated, 0);
         }
@@ -477,12 +478,20 @@ mod tests {
             let prev = preview_pack(&uconn, &inc_pack).unwrap();
             assert_eq!(prev.deleted, 1);
 
-            let applied = apply_pack(&mut uconn, &user_dir, &user_state.media_dir, &inc_pack).unwrap();
+            let applied = apply_pack(&mut uconn, &user_dir, &user_state.media_dir, &inc_pack, false).unwrap();
             assert_eq!(applied.deleted, 1);
 
             // У пользователя осталось 13 активных родников
             let active = repo::list_springs(&uconn, &SpringFilter::default()).unwrap();
             assert_eq!(active.len(), 13);
+
+            // Принудительный откат (force = true) из полного пакета восстанавливает все 14 родников
+            let rolled_back = apply_pack(&mut uconn, &user_dir, &user_state.media_dir, &full_pack, true).unwrap();
+            assert_eq!(rolled_back.updated, 14);
+            assert_eq!(
+                repo::list_springs(&uconn, &SpringFilter::default()).unwrap().len(),
+                14
+            );
         }
 
         let _ = fs::remove_dir_all(admin_dir);

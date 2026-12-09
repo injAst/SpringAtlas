@@ -301,8 +301,11 @@ export async function previewPack(packPath: string): Promise<PackPreviewDto> {
   return invoke<PackPreviewDto>("preview_pack", { packPath });
 }
 
-export async function applyPack(packPath: string): Promise<PackApplyReportDto> {
-  return invoke<PackApplyReportDto>("apply_pack", { packPath });
+export async function applyPack(
+  packPath: string,
+  force = false
+): Promise<PackApplyReportDto> {
+  return invoke<PackApplyReportDto>("apply_pack", { packPath, force });
 }
 
 export async function exportCsv(outputPath: string): Promise<number> {
@@ -368,4 +371,69 @@ export async function importOfflineMap(filePath: string): Promise<OfflineMapDto>
 
 export async function removeOfflineMap(fileName: string): Promise<void> {
   return invoke<void>("remove_offline_map", { fileName });
+}
+
+// --- Stage 9: Trash, Backups, Audit, Password & Analytics ---
+
+export interface AuditLogDto {
+  id: number;
+  at: string;
+  action: string;
+  entity: string;
+  entity_id: string;
+  details: string;
+}
+
+export interface BackupFileDto {
+  file_name: string;
+  bytes: number;
+  modified_at: string;
+}
+
+export interface CountBucketDto {
+  label: string;
+  count: number;
+}
+
+export interface AnalyticsDto {
+  total_springs: number;
+  deleted_springs: number;
+  total_photos: number;
+  total_measurements: number;
+  pdk_violations: number;
+  by_district: CountBucketDto[];
+  by_sanitary_state: CountBucketDto[];
+  by_captage: CountBucketDto[];
+  by_seasonality: CountBucketDto[];
+}
+
+export async function listDeletedSprings(): Promise<SpringDto[]> {
+  return invoke<SpringDto[]>("list_deleted_springs");
+}
+
+export async function restoreSpring(id: string): Promise<SpringFullDto> {
+  return invoke<SpringFullDto>("restore_spring", { id });
+}
+
+export async function listAuditLog(limit = 100): Promise<AuditLogDto[]> {
+  return invoke<AuditLogDto[]>("list_audit_log", { limit });
+}
+
+export async function listBackups(): Promise<BackupFileDto[]> {
+  return invoke<BackupFileDto[]>("list_backups");
+}
+
+export async function restoreBackup(fileName: string): Promise<void> {
+  return invoke<void>("restore_backup", { fileName });
+}
+
+export async function adminChangePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  return invoke<void>("admin_change_password", { currentPassword, newPassword });
+}
+
+export async function getAnalytics(): Promise<AnalyticsDto> {
+  return invoke<AnalyticsDto>("get_analytics");
 }

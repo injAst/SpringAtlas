@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MeasurementDto } from "../stores/api";
+  import { checkPdk, PDK_RULES } from "../stores/pdk";
 
   interface Props {
     measurements: MeasurementDto[];
@@ -36,23 +37,30 @@
 
   let chartData = $derived.by(() => {
     if (series.length === 0) return null;
+    const rule = PDK_RULES[selectedParam] ?? null;
     const vals = series.map((s) => s.value);
-    const minRaw = Math.min(...vals);
-    const maxRaw = Math.max(...vals);
+    const scaleVals = [...vals];
+    if (rule?.max !== undefined) scaleVals.push(rule.max);
+    if (rule?.min !== undefined) scaleVals.push(rule.min);
+
+    const minRaw = Math.min(...scaleVals);
+    const maxRaw = Math.max(...scaleVals);
     const span = maxRaw - minRaw || Math.max(Math.abs(maxRaw) * 0.2, 1);
     const minY = minRaw - span * 0.15;
     const maxY = maxRaw + span * 0.15;
 
     const innerW = W - PAD_L - PAD_R;
     const innerH = H - PAD_T - PAD_B;
+    const toY = (v: number) => PAD_T + (1 - (v - minY) / (maxY - minY)) * innerH;
 
     const points = series.map((m, i) => {
       const x =
         series.length === 1
           ? PAD_L + innerW / 2
           : PAD_L + (i / (series.length - 1)) * innerW;
-      const y = PAD_T + (1 - (m.value - minY) / (maxY - minY)) * innerH;
-      return { x, y, m };
+      const y = toY(m.value);
+      const violated = checkPdk(m.parameter, m.value)?.violated ?? false;
+      return { x, y, m, violated };
     });
 
     const polyline = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
@@ -63,6 +71,9 @@
           ` L ${points[points.length - 1].x.toFixed(1)},${(H - PAD_B).toFixed(1)} Z`
         : "";
 
+    const pdkMaxY = rule?.max !== undefined ? toY(rule.max) : null;
+    const pdkMinY = rule?.min !== undefined ? toY(rule.min) : null;
+
     return {
       points,
       polyline,
@@ -70,6 +81,10 @@
       minLabel: minRaw.toFixed(1),
       maxLabel: maxRaw.toFixed(1),
       unit: series[0].unit,
+      pdkMaxY,
+      pdkMinY,
+      pdkMaxVal: rule?.max ?? null,
+      pdkMinVal: rule?.min ?? null,
     };
   });
 </script>
@@ -107,9 +122,35 @@
         <polyline points={chartData.polyline} class="line-stroke" />
       {/if}
 
+      {#if chartData.pdkMaxY !== null}
+        <line
+          x1={PAD_L}
+          y1={chartData.pdkMaxY}
+          x2={W - PAD_R}
+          y2={chartData.pdkMaxY}
+          class="pdk-line"
+        />
+        <text x={W - PAD_R} y={chartData.pdkMaxY - 3} text-anchor="end" class="pdk-text">
+          ПДК {chartData.pdkMaxVal}
+        </text>
+      {/if}
+
+      {#if chartData.pdkMinY !== null}
+        <line
+          x1={PAD_L}
+          y1={chartData.pdkMinY}
+          x2={W - PAD_R}
+          y2={chartData.pdkMinY}
+          class="pdk-line"
+        />
+        <text x={W - PAD_R} y={chartData.pdkMinY - 3} text-anchor="end" class="pdk-text">
+          мин {chartData.pdkMinVal}
+        </text>
+      {/if}
+
       {#each chartData.points as pt (pt.m.id)}
-        <circle cx={pt.x} cy={pt.y} r="4.2" class="dot">
-          <title>{pt.m.measured_at}: {pt.m.value} {pt.m.unit}</title>
+        <circle cx={pt.x} cy={pt.y} r="4.4" class="dot" class:violated={pt.violated}>
+          <title>{pt.m.measured_at}: {pt.m.value} {pt.m.unit}{pt.violated ? " (превышение ПДК!)" : ""}</title>
         </circle>
       {/each}
 
@@ -220,5 +261,23 @@
     fill: var(--accent-bright);
     stroke: var(--surface-solid);
     stroke-width: 2;
+  }
+
+  .dot.violated {
+    fill: var(--status-danger);
+  }
+
+  .pdk-line {
+    stroke: var(--status-danger);
+    stroke-width: 1.4;
+    stroke-dasharray: 4 3;
+    opacity: 0.85;
+  }
+
+  .pdk-text {
+    fill: var(--status-danger);
+    font-size: 9px;
+    font-weight: 700;
+    font-family: var(--font-mono);
   }
 </style>

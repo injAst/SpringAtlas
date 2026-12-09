@@ -2,6 +2,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { adminStore } from "../stores/admin.svelte";
   import { addMeasurement, deleteMeasurement, deleteSpring } from "../stores/api";
+  import { checkPdk } from "../stores/pdk";
   import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
   import MeasurementChart from "./MeasurementChart.svelte";
@@ -400,12 +401,16 @@
               </thead>
               <tbody>
                 {#each measurements as m (m.id)}
-                  <tr>
+                  {@const pdk = checkPdk(m.parameter, m.value)}
+                  <tr class:pdk-row-alert={pdk?.violated}>
                     <td class="mono">{m.measured_at}</td>
                     <td>{formatParam(m.parameter)}</td>
                     <td class="val">
                       <strong>{m.value}</strong>
                       <span>{m.unit}</span>
+                      {#if pdk?.violated}
+                        <span class="pdk-badge" title={pdk.title}>{pdk.badge}</span>
+                      {/if}
                     </td>
                     {#if adminStore.authenticated}
                       <td class="del-cell">
@@ -853,6 +858,22 @@
   .m-table td.val span {
     color: var(--text-muted);
     margin-left: 3px;
+  }
+
+  .pdk-row-alert {
+    background: var(--status-danger-bg);
+  }
+
+  .pdk-badge {
+    display: inline-block;
+    margin-left: 5px;
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: var(--status-danger);
+    color: #ffffff !important;
+    font-size: 10px;
+    font-weight: 700;
+    vertical-align: middle;
   }
 
   .coords-card {

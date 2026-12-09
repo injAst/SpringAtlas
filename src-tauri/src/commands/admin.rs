@@ -1,5 +1,8 @@
-use chrono::Utc;
-use rusqlite::params;
+use std::fs;
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use rusqlite::{Connection, backup::Backup, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use uuid::Uuid;
@@ -9,7 +12,7 @@ use crate::admin::auth::{
     require_admin, set_admin_password, verify_admin_password,
 };
 use crate::db::AppState;
-use crate::db::models::{MeasurementDto, SpringFullDto};
+use crate::db::models::{MeasurementDto, SpringDto, SpringFilter, SpringFullDto};
 use crate::db::repo;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -448,4 +451,351 @@ pub fn delete_measurement(state: State<'_, AppState>, id: String) -> Result<(), 
 
     log_audit(&conn, "delete_measurement", "measurement", &id, &spring_id)?;
     Ok(())
+}
+
+// --- Stage 9: Trash, Backups, Audit Log, Change Password & Analytics ---
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditLogDto {
+    pub id: i64,
+    pub at: String,
+    pub action: String,
+    pub entity: String,
+    pub entity_id: String,
+    pub details: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupFileDto {
+    pub file_name: String,
+    pub bytes: u64,
+    pub modified_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CountBucketDto {
+    pub label: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnalyticsDto {
+    pub total_springs: i64,
+    pub deleted_springs: i64,
+    pub total_photos: i64,
+    pub total_measurements: i64,
+    pub pdk_violations: i64,
+    pub by_district: Vec<CountBucketDto>,
+    pub by_sanitary_state: Vec<CountBucketDto>,
+    pub by_captage: Vec<CountBucketDto>,
+    pub by_seasonality: Vec<CountBucketDto>,
+}
+
+#[tauri::command]
+pub fn list_deleted_springs(state: State<'_, AppState>) -> Result<Vec<SpringDto>, String> {
+    require_admin(&state)?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
+    let all = repo::list_springs(
+        &conn,
+        &SpringFilter {
+            include_deleted: true,
+            ..Default::default()
+        },
+    )
+    .map_err(String::from)?;
+    Ok(all.into_iter().filter(|s| s.deleted_at.is_some()).collect())
+}
+
+#[tauri::command]
+pub fn restore_spring(state: State<'_, AppState>, id: String) -> Result<SpringFullDto, String> {
+    require_admin(&state)?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
+    ensure_session_backup(&state, &conn)?;
+
+    let now = Utc::now().to_rfc3339();
+    let updated = conn
+        .execute(
+            "UPDATE springs SET deleted_at = NULL, updated_at = ?2, revision = revision + 1 WHERE id = ?1 AND deleted_at IS NOT NULL",
+            params![id, now],
+        )
+        .map_err(|e| format!("Ошибка восстановления родника: {e}"))?;
+
+    if updated == 0 {
+        return Err(format!("Удалённый родник '{id}' не найден"));
+    }
+
+    log_audit(&conn, "restore", "spring", &id, "Восстановлен из корзины")?;
+    repo::get_spring(&conn, &id).map_err(String::from)
+}
+
+#[tauri::command]
+pub fn list_audit_log(
+    state: State<'_, AppState>,
+    limit: Option<i64>,
+) -> Result<Vec<AuditLogDto>, String> {
+    require_admin(&state)?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
+    let lim = limit.unwrap_or(100).clamp(1, 500);
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, at, action, entity, entity_id, details FROM audit_log ORDER BY id DESC LIMIT ?1",
+        )
+        .map_err(|e| format!("Ошибка чтения audit_log: {e}"))?;
+    let rows = stmt
+        .query_map([lim], |r| {
+            Ok(AuditLogDto {
+                id: r.get(0)?,
+                at: r.get(1)?,
+                action: r.get(2)?,
+                entity: r.get(3)?,
+                entity_id: r.get(4)?,
+                details: r.get(5)?,
+            })
+        })
+        .map_err(|e| format!("Ошибка выборки audit_log: {e}"))?;
+
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("Ошибка строки audit_log: {e}"))?);
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn list_backups(state: State<'_, AppState>) -> Result<Vec<BackupFileDto>, String> {
+    require_admin(&state)?;
+    let dir = state.app_data_dir.join("backups");
+    fs::create_dir_all(&dir).map_err(|e| format!("Ошибка папки backups: {e}"))?;
+
+    let mut items = Vec::new();
+    for entry in fs::read_dir(&dir).map_err(|e| format!("Ошибка чтения backups: {e}"))? {
+        let entry = entry.map_err(|e| format!("Ошибка элемента backups: {e}"))?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(file_name) = path.file_name().and_then(|n| n.to_str()).map(str::to_string) else {
+            continue;
+        };
+        if !file_name.starts_with("atlas-") || !file_name.ends_with(".db") {
+            continue;
+        }
+        let meta = fs::metadata(&path).map_err(|e| format!("Ошибка метаданных: {e}"))?;
+        let modified_at = meta
+            .modified()
+            .ok()
+            .map(|t| DateTime::<Utc>::from(t).to_rfc3339())
+            .unwrap_or_default();
+        items.push(BackupFileDto {
+            file_name,
+            bytes: meta.len(),
+            modified_at,
+        });
+    }
+    items.sort_by(|a, b| b.file_name.cmp(&a.file_name));
+    Ok(items)
+}
+
+pub fn restore_backup_into_conn(
+    conn: &mut Connection,
+    app_data_dir: &std::path::Path,
+    file_name: &str,
+) -> Result<(), String> {
+    if file_name.contains('/') || file_name.contains('\\') || file_name.contains("..") {
+        return Err("Некорректное имя файла бэкапа".to_string());
+    }
+    let backup_path = app_data_dir.join("backups").join(file_name);
+    if !backup_path.exists() {
+        return Err(format!("Файл бэкапа '{file_name}' не найден"));
+    }
+
+    // Страховочный бэкап текущего состояния перед откатом
+    create_backup(conn, app_data_dir)?;
+
+    let src = Connection::open(&backup_path)
+        .map_err(|e| format!("Не удалось открыть бэкап '{file_name}': {e}"))?;
+    {
+        let backup = Backup::new(&src, conn)
+            .map_err(|e| format!("Ошибка инициализации восстановления SQLite: {e}"))?;
+        backup
+            .run_to_completion(100, Duration::from_millis(5), None)
+            .map_err(|e| format!("Ошибка восстановления БД из бэкапа: {e}"))?;
+    }
+
+    crate::db::run_migrations(conn).map_err(String::from)?;
+    log_audit(conn, "restore_backup", "database", file_name, "БД восстановлена из бэкапа")?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn restore_backup(state: State<'_, AppState>, file_name: String) -> Result<(), String> {
+    require_admin(&state)?;
+    let mut conn = state
+        .db
+        .lock()
+        .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
+    restore_backup_into_conn(&mut conn, &state.app_data_dir, &file_name)
+}
+
+#[tauri::command]
+pub fn admin_change_password(
+    state: State<'_, AppState>,
+    current_password: String,
+    new_password: String,
+) -> Result<(), String> {
+    require_admin(&state)?;
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
+
+    if !verify_admin_password(&conn, &current_password)? {
+        return Err("Текущий пароль указан неверно".to_string());
+    }
+    set_admin_password(&conn, &new_password)?;
+    Ok(())
+}
+
+fn query_buckets(conn: &Connection, column: &str) -> Result<Vec<CountBucketDto>, String> {
+    let sql = format!(
+        "SELECT COALESCE(NULLIF(TRIM({column}), ''), 'Не указано') AS lbl, COUNT(*) AS cnt \
+         FROM springs WHERE deleted_at IS NULL GROUP BY lbl ORDER BY cnt DESC, lbl ASC"
+    );
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| format!("Ошибка статистики ({column}): {e}"))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(CountBucketDto {
+                label: r.get(0)?,
+                count: r.get(1)?,
+            })
+        })
+        .map_err(|e| format!("Ошибка выборки статистики: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r.map_err(|e| format!("Ошибка строки статистики: {e}"))?);
+    }
+    Ok(out)
+}
+
+pub fn compute_analytics(conn: &Connection) -> Result<AnalyticsDto, String> {
+    let total_springs: i64 = conn
+        .query_row("SELECT COUNT(*) FROM springs WHERE deleted_at IS NULL", [], |r| r.get(0))
+        .unwrap_or(0);
+    let deleted_springs: i64 = conn
+        .query_row("SELECT COUNT(*) FROM springs WHERE deleted_at IS NOT NULL", [], |r| r.get(0))
+        .unwrap_or(0);
+    let total_photos: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM photos p JOIN springs s ON s.id = p.spring_id WHERE s.deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let total_measurements: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM measurements m JOIN springs s ON s.id = m.spring_id WHERE s.deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    // Подсчёт превышений норм ПДК (СанПиН 1.2.3685-21) среди активных родников
+    let pdk_violations: i64 = conn
+        .query_row(
+            r#"
+            SELECT COUNT(*) FROM measurements m
+            JOIN springs s ON s.id = m.spring_id
+            WHERE s.deleted_at IS NULL AND (
+              (m.parameter = 'nitrate_mgl' AND m.value > 45.0) OR
+              (m.parameter = 'ph' AND (m.value < 6.0 OR m.value > 9.0)) OR
+              (m.parameter = 'hardness' AND m.value > 7.0) OR
+              (m.parameter = 'tds_mgl' AND m.value > 1000.0) OR
+              (m.parameter = 'ec_us' AND m.value > 1500.0)
+            )
+            "#,
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+
+    Ok(AnalyticsDto {
+        total_springs,
+        deleted_springs,
+        total_photos,
+        total_measurements,
+        pdk_violations,
+        by_district: query_buckets(conn, "district")?,
+        by_sanitary_state: query_buckets(conn, "sanitary_state")?,
+        by_captage: query_buckets(conn, "captage")?,
+        by_seasonality: query_buckets(conn, "seasonality")?,
+    })
+}
+
+#[tauri::command]
+pub fn get_analytics(state: State<'_, AppState>) -> Result<AnalyticsDto, String> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
+    compute_analytics(&conn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::init_app_state;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("spring_atlas_s9_{label}_{nanos}"))
+    }
+
+    #[test]
+    fn analytics_and_hot_backup_restore() {
+        let dir = temp_dir("s9");
+        let state = init_app_state(dir.clone(), None).expect("init");
+        let mut conn = state.db.lock().unwrap();
+
+        // 1. В seed есть Родник в Осиновке с нитратами 48 мг/л (> 45 ПДК)
+        let analytics = compute_analytics(&conn).unwrap();
+        assert_eq!(analytics.total_springs, 14);
+        assert_eq!(analytics.pdk_violations, 1);
+
+        // 2. Создаём бэкап, затем мягко удаляем родник, затем откатываемся из бэкапа
+        let b_path = create_backup(&conn, &dir).unwrap();
+        let b_name = PathBuf::from(&b_path)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+
+        conn.execute(
+            "UPDATE springs SET deleted_at = '2026-12-10T00:00:00Z' WHERE id = '10000000-0000-4000-8000-000000000001'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(compute_analytics(&conn).unwrap().total_springs, 13);
+
+        restore_backup_into_conn(&mut conn, &dir, &b_name).unwrap();
+        assert_eq!(compute_analytics(&conn).unwrap().total_springs, 14);
+
+        drop(conn);
+        let _ = fs::remove_dir_all(dir);
+    }
 }

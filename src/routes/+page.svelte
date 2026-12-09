@@ -5,6 +5,8 @@
   import AboutModal from "../components/AboutModal.svelte";
   import AdminForm from "../components/AdminForm.svelte";
   import AdminLoginModal from "../components/AdminLoginModal.svelte";
+  import AdminToolsModal from "../components/AdminToolsModal.svelte";
+  import AnalyticsModal from "../components/AnalyticsModal.svelte";
   import DataPacksModal from "../components/DataPacksModal.svelte";
   import Gallery from "../components/Gallery.svelte";
   import OfflineMapsModal from "../components/OfflineMapsModal.svelte";
@@ -33,6 +35,8 @@
   let activeBasemap: BasemapId = $state("osm");
   let packsModalOpen = $state(false);
   let offlineModalOpen = $state(false);
+  let analyticsModalOpen = $state(false);
+  let adminToolsModalOpen = $state(false);
   let rulerActive = $state(false);
   let activeTrack = $state<TrackGeoDto | null>(null);
   let offlineStyle = $state<StyleSpecification | null>(null);
@@ -100,6 +104,10 @@
         uiStore.dismissWelcome();
       } else if (uiStore.aboutOpen) {
         uiStore.aboutOpen = false;
+      } else if (adminToolsModalOpen) {
+        adminToolsModalOpen = false;
+      } else if (analyticsModalOpen) {
+        analyticsModalOpen = false;
       } else if (offlineModalOpen) {
         offlineModalOpen = false;
       } else if (packsModalOpen) {
@@ -262,6 +270,15 @@
       <button
         type="button"
         class="admin-btn"
+        title="Сводная статистика и контроль ПДК"
+        onclick={() => (analyticsModalOpen = true)}
+      >
+        Аналитика
+      </button>
+
+      <button
+        type="button"
+        class="admin-btn"
         title="Офлайн-карты (.pmtiles), кэш тайлов и GPX/KML навигация"
         onclick={() => (offlineModalOpen = true)}
       >
@@ -284,10 +301,10 @@
         <button
           type="button"
           class="admin-btn"
-          title="Создать резервную копию БД (VACUUM INTO)"
-          onclick={() => adminStore.triggerBackup()}
+          title="Корзина, бэкапы БД, журнал аудита и смена пароля"
+          onclick={() => (adminToolsModalOpen = true)}
         >
-          Бэкап
+          Управление
         </button>
         <button type="button" class="admin-btn" onclick={() => adminStore.logout()}>
           Выйти
@@ -334,6 +351,14 @@
     onClose={() => (offlineModalOpen = false)}
     onActivateOfflineMap={handleActivateOfflineMap}
     onLoadTrack={(t) => (activeTrack = t)}
+  />
+  <AnalyticsModal openModal={analyticsModalOpen} onClose={() => (analyticsModalOpen = false)} />
+  <AdminToolsModal
+    openModal={adminToolsModalOpen}
+    onClose={() => {
+      adminToolsModalOpen = false;
+      refreshStats();
+    }}
   />
   <AboutModal {stats} />
   <WelcomeModal {stats} onOpenPacks={() => (packsModalOpen = true)} />
