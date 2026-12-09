@@ -1,13 +1,9 @@
 <script lang="ts">
-  import { convertFileSrc } from "@tauri-apps/api/core";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import { clearTileCache, getTileCacheCount } from "../map/offline";
   import {
     exportGpx,
-    importOfflineMap,
-    listOfflineMaps,
     parseTrackFile,
-    removeOfflineMap,
     type OfflineMapDto,
     type TrackGeoDto,
   } from "../stores/api";
@@ -16,25 +12,18 @@
 
   interface Props {
     openModal: boolean;
-    activeOfflineFile: string | null;
+    activeOfflineFile?: string | null;
     onClose: () => void;
-    onActivateOfflineMap: (map: OfflineMapDto, assetUrl: string) => void;
+    onActivateOfflineMap?: (map: OfflineMapDto, assetUrl: string) => void;
     onLoadTrack: (track: TrackGeoDto) => void;
   }
 
-  let { openModal, activeOfflineFile, onClose, onActivateOfflineMap, onLoadTrack }: Props =
-    $props();
+  let { openModal, onClose, onLoadTrack }: Props = $props();
 
-  let offlineMaps = $state<OfflineMapDto[]>([]);
   let cachedTiles = $state(0);
   let busy = $state(false);
 
   async function refresh() {
-    try {
-      offlineMaps = await listOfflineMaps();
-    } catch {
-      offlineMaps = [];
-    }
     cachedTiles = await getTileCacheCount();
   }
 
@@ -43,42 +32,6 @@
       refresh();
     }
   });
-
-  function formatSize(bytes: number): string {
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
-  }
-
-  async function handleImportPmtiles() {
-    const picked = await open({
-      multiple: false,
-      title: "Выберите файл офлайн-карты (.pmtiles)",
-      filters: [{ name: "PMTiles офлайн-карта", extensions: ["pmtiles"] }],
-    });
-    if (!picked || Array.isArray(picked)) return;
-
-    busy = true;
-    try {
-      const added = await importOfflineMap(picked);
-      await refresh();
-      onActivateOfflineMap(added, convertFileSrc(added.path));
-      uiStore.pushToast(`Офлайн-карта «${added.name}» подключена`, "success");
-    } catch (err) {
-      uiStore.pushToast(`Ошибка импорта .pmtiles: ${err}`, "error");
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function handleRemoveMap(fileName: string) {
-    try {
-      await removeOfflineMap(fileName);
-      await refresh();
-      uiStore.pushToast("Офлайн-карта удалена", "info");
-    } catch (err) {
-      uiStore.pushToast(`Ошибка удаления карты: ${err}`, "error");
-    }
-  }
 
   async function handleClearCache() {
     await clearTileCache();
@@ -152,54 +105,6 @@
       </header>
 
       <div class="modal-body">
-        <section class="section">
-          <div class="section-head">
-            <div>
-              <h4>Офлайн-подложки (.pmtiles)</h4>
-              <p class="sub">
-                Положите файл региона <code>.pmtiles</code> (например, Башкортостан) — карта будет работать в лесу при 0 % связи.
-              </p>
-            </div>
-            <button type="button" class="btn-primary" onclick={handleImportPmtiles} disabled={busy}>
-              + Добавить .pmtiles
-            </button>
-          </div>
-
-          {#if offlineMaps.length === 0}
-            <p class="muted">Офлайн-файлы `.pmtiles` ещё не добавлены.</p>
-          {:else}
-            <div class="map-list">
-              {#each offlineMaps as m (m.file_name)}
-                <div class="map-row" class:active={activeOfflineFile === m.file_name}>
-                  <div class="map-info">
-                    <strong>{m.name}</strong>
-                    <span>{m.file_name} · {formatSize(m.bytes)}</span>
-                  </div>
-                  <div class="map-actions">
-                    <button
-                      type="button"
-                      class="btn-sm"
-                      onclick={() => {
-                        onActivateOfflineMap(m, convertFileSrc(m.path));
-                        onClose();
-                      }}
-                    >
-                      {activeOfflineFile === m.file_name ? "Активна ✓" : "Включить"}
-                    </button>
-                    <button
-                      type="button"
-                      class="btn-sm danger"
-                      onclick={() => handleRemoveMap(m.file_name)}
-                    >
-                      Удалить
-                    </button>
-                  </div>
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </section>
-
         <section class="section">
           <div class="section-head">
             <div>
@@ -327,51 +232,6 @@
     line-height: 1.45;
   }
 
-  .muted {
-    margin: 0;
-    font-size: 12.5px;
-    color: var(--text-muted);
-  }
-
-  .map-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .map-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-solid);
-    border: 1px solid var(--border);
-  }
-
-  .map-row.active {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-
-  .map-info {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .map-info strong {
-    font-size: 13px;
-  }
-
-  .map-info span {
-    font-size: 11.5px;
-    color: var(--text-muted);
-  }
-
-  .map-actions,
   .btn-row {
     display: flex;
     align-items: center;
@@ -380,8 +240,7 @@
   }
 
   .btn-primary,
-  .btn-secondary,
-  .btn-sm {
+  .btn-secondary {
     border-radius: var(--radius-sm);
     font-weight: 600;
     cursor: pointer;
@@ -406,18 +265,5 @@
     color: var(--text);
     font-size: 12.5px;
     padding: 7px 13px;
-  }
-
-  .btn-sm {
-    border: 1px solid var(--border-strong);
-    background: var(--surface-solid);
-    color: var(--text);
-    font-size: 11.5px;
-    padding: 4px 9px;
-  }
-
-  .btn-sm.danger {
-    color: var(--status-danger);
-    border-color: rgba(220, 38, 38, 0.35);
   }
 </style>

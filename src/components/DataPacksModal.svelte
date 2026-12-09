@@ -323,17 +323,17 @@
         <button type="button" class="close-btn" aria-label="Закрыть" onclick={onClose}>×</button>
       </header>
 
-      <div class="modal-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "import_pack"}
-          class:active={activeTab === "import_pack"}
-          onclick={() => (activeTab = "import_pack")}
-        >
-          Импорт пакета (.sapx)
-        </button>
-        {#if adminStore.authenticated}
+      {#if adminStore.authenticated}
+        <div class="modal-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "import_pack"}
+            class:active={activeTab === "import_pack"}
+            onclick={() => (activeTab = "import_pack")}
+          >
+            Импорт пакета (.sapx)
+          </button>
           <button
             type="button"
             role="tab"
@@ -352,8 +352,8 @@
           >
             Импорт Excel / CSV
           </button>
-        {/if}
-      </div>
+        </div>
+      {/if}
 
       <div class="modal-body">
         {#if activeTab === "import_pack"}
@@ -371,21 +371,25 @@
           </div>
 
           <div class="remote-box">
-            <div class="remote-title">Обновление каталога из интернета (опционально)</div>
+            <div class="remote-title">Обновление каталога из интернета</div>
             <div class="remote-row">
-              <input
-                type="url"
-                bind:value={remoteUrl}
-                placeholder="Ссылка на .sapx или GitHub Releases API"
-                disabled={remoteBusy}
-              />
+              {#if adminStore.authenticated}
+                <input
+                  type="url"
+                  bind:value={remoteUrl}
+                  placeholder="Ссылка на .sapx или GitHub Releases API"
+                  disabled={remoteBusy}
+                />
+              {:else}
+                <span class="remote-hint">Загрузить последний пакет родников, если доступно подключение к сети.</span>
+              {/if}
               <button
                 type="button"
                 class="btn-secondary"
                 onclick={handleFetchRemotePack}
                 disabled={remoteBusy || packBusy}
               >
-                {remoteBusy ? "Загрузка…" : "Проверить свежий .sapx"}
+                {remoteBusy ? "Загрузка…" : "Обновить из интернета"}
               </button>
             </div>
             {#if remoteStatus}
@@ -758,6 +762,13 @@
     background: var(--surface-solid);
     font-size: 12px;
     color: var(--text);
+  }
+
+  .remote-hint {
+    flex: 1;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    line-height: 1.4;
   }
 
   .sample-line.danger {
