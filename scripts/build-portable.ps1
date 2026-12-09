@@ -2,6 +2,7 @@
 # Запуск: powershell -ExecutionPolicy Bypass -File .\scripts\build-portable.ps1
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root "src-tauri\target\release\spring-atlas.exe"
 
