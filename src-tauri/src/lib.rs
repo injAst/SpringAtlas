@@ -112,6 +112,7 @@ pub fn run() {
             commands::packs::export_pack,
             commands::packs::preview_pack,
             commands::packs::apply_pack,
+            commands::packs::download_remote_pack,
             commands::packs::save_temp_pack_bytes,
             commands::packs::export_csv,
             commands::import_excel::preview_table,

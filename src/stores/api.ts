@@ -321,6 +321,10 @@ export async function applyPack(
   return invoke<PackApplyReportDto>("apply_pack", { packPath, force });
 }
 
+export async function downloadRemotePack(url: string, fileName: string): Promise<string> {
+  return invoke<string>("download_remote_pack", { url, fileName });
+}
+
 export async function saveTempPackBytes(fileName: string, bytes: number[]): Promise<string> {
   return invoke<string>("save_temp_pack_bytes", { fileName, bytes });
 }

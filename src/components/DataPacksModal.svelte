@@ -3,12 +3,12 @@
   import { adminStore } from "../stores/admin.svelte";
   import {
     applyPack,
+    downloadRemotePack,
     exportCsv,
     exportPack,
     importTable,
     previewPack,
     previewTable,
-    saveTempPackBytes,
     type PackApplyReportDto,
     type PackPreviewDto,
     type TableImportReportDto,
@@ -161,15 +161,10 @@
       }
 
       remoteStatus = `Загрузка ${fileName}…`;
-      const resp = await fetch(downloadUrl);
-      if (!resp.ok) {
-        throw new Error(`Ошибка загрузки файла (HTTP ${resp.status})`);
-      }
-      const buf = await resp.arrayBuffer();
-      const savedPath = await saveTempPackBytes(fileName, Array.from(new Uint8Array(buf)));
+      const savedPath = await downloadRemotePack(downloadUrl, fileName);
       selectedPackPath = savedPath;
       packPreview = await previewPack(savedPath);
-      remoteStatus = `Загружен ${fileName} (${formatBytes(buf.byteLength)}). Проверьте изменения ниже.`;
+      remoteStatus = `Загружен ${fileName}. Проверьте изменения ниже и нажмите «Применить».`;
     } catch (err) {
       remoteStatus = "";
       uiStore.pushToast(`Не удалось загрузить .sapx: ${err}`, "error");
