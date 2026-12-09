@@ -2,151 +2,461 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0e7490" />
-    <title>SpringAtlas — Полевой сбор</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f766e" />
+    <title>SpringAtlas — Каталог родников</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./vendor/maplibre-gl.css" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <img src="./icon.svg" alt="" />
-        <div>
-          <h1>SpringAtlas Полевой v2.0.1</h1>
-          <span>Офлайн сбор родников → .sapx</span>
+    <div id="app" class="app-shell">
+      <!-- Полноэкранная карта MapLibre GL -->
+      <div id="map" class="map-canvas"></div>
+
+      <!-- Верхняя плавающая панель -->
+      <header class="top-overlay">
+        <div class="search-bar">
+          <button type="button" id="sidebarToggleBtn" class="ic-btn desktop-only" title="Показать/скрыть список" aria-label="Список">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="4" y1="7" x2="20" y2="7" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="17" x2="20" y2="17" />
+            </svg>
+          </button>
+          <img src="./icon.svg" alt="" class="brand-ic" />
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="Поиск родника, тега, села"
+            autocomplete="off"
+          />
+          <button type="button" id="themeBtn" class="ic-btn" title="Сменить тему" aria-label="Сменить тему">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          </button>
+          <button type="button" id="desktopAddBtn" class="top-action desktop-only admin-only hidden">
+            + Родник
+          </button>
+          <button type="button" id="desktopMenuBtn" class="ic-btn desktop-only" title="Меню и аналитика" aria-label="Меню">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="5" r="1.5" fill="currentColor" />
+              <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+              <circle cx="12" cy="19" r="1.5" fill="currentColor" />
+            </svg>
+          </button>
         </div>
-      </div>
-      <span id="netStatus" class="status-pill">Онлайн</span>
-    </header>
 
-    <main class="container">
-      <section class="card">
-        <h2>
-          <span id="formTitle">Новый родник</span>
-          <button type="button" id="resetFormBtn" class="btn btn-sm hidden">Сбросить</button>
-        </h2>
-
-        <form id="springForm">
-          <div style="display:flex;flex-direction:column;gap:12px;">
-            <label class="field">
-              <span>Название родника *</span>
-              <input id="fName" type="text" placeholder="Например: Гремячий ключ" required />
-            </label>
-
-            <div class="gps-box">
-              <div class="gps-row">
-                <span id="gpsStatus" class="gps-status">Нажмите, чтобы зафиксировать GPS</span>
-                <button type="button" id="gpsBtn" class="btn btn-primary btn-sm">Определить GPS</button>
-              </div>
-              <div class="grid-2">
-                <label class="field">
-                  <span>Широта (lat) *</span>
-                  <input id="fLat" type="number" step="0.000001" placeholder="55.419000" required />
-                </label>
-                <label class="field">
-                  <span>Долгота (lon) *</span>
-                  <input id="fLon" type="number" step="0.000001" placeholder="55.534000" required />
-                </label>
-              </div>
-            </div>
-
-            <div class="grid-2">
-              <label class="field">
-                <span>Район</span>
-                <input id="fDistrict" type="text" placeholder="Бирский район" />
-              </label>
-              <label class="field">
-                <span>Ближайший н.п.</span>
-                <input id="fSettlement" type="text" placeholder="с. Баженово" />
-              </label>
-            </div>
-
-            <div class="grid-2">
-              <label class="field">
-                <span>Состояние</span>
-                <select id="fSanitary">
-                  <option value="хорошее">хорошее</option>
-                  <option value="удовлетворительное">удовлетворительное</option>
-                  <option value="требует внимания">требует внимания</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>Обустройство</span>
-                <select id="fCaptage">
-                  <option value="каптаж">каптаж</option>
-                  <option value="колодец">колодец</option>
-                  <option value="труба">труба</option>
-                  <option value="нет">нет</option>
-                </select>
-              </label>
-            </div>
-
-            <label class="field">
-              <span>Описание и заметки</span>
-              <textarea id="fDescription" rows="2" placeholder="Подъезд, дебит, особенности местности…"></textarea>
-            </label>
-
-            <label class="field">
-              <span>Теги (через запятую)</span>
-              <input id="fTags" type="text" placeholder="питьевой, сруб, лесной" />
-            </label>
-
-            <div class="field">
-              <span>Фотографии родника</span>
-              <input
-                id="photoInput"
-                type="file"
-                accept="image/*"
-                capture="environment"
-                multiple
-                class="hidden"
-              />
-              <button type="button" id="addPhotoBtn" class="btn">📷 Снять / выбрать фото</button>
-              <div id="photoGrid" class="photo-grid"></div>
-            </div>
-
-            <div class="field">
-              <span>Быстрые замеры воды</span>
-              <div class="meas-row">
-                <select id="mParam">
-                  <option value="temp_c|°C">Температура (°C)</option>
-                  <option value="ph|pH">Кислотность (pH)</option>
-                  <option value="debit_lps|л/с">Дебит (л/с)</option>
-                  <option value="ec_us|мкСм/см">Электропров. (мкСм/см)</option>
-                  <option value="nitrate_mgl|мг/л">Нитраты (мг/л)</option>
-                  <option value="hardness|°Ж">Жёсткость (°Ж)</option>
-                </select>
-                <input id="mValue" type="number" step="any" placeholder="Значение" />
-                <button type="button" id="addMeasBtn" class="btn btn-sm">+</button>
-              </div>
-              <div id="measList" class="meas-list"></div>
-            </div>
-
-            <button type="submit" class="btn btn-primary">Сохранить родник офлайн</button>
+        <div class="layers-row">
+          <div class="layer-pills" role="group" aria-label="Слой карты">
+            <button type="button" data-basemap="osm" class="active">Схема</button>
+            <button type="button" data-basemap="topo">Топо</button>
+            <button type="button" data-basemap="satellite">Спутник</button>
           </div>
+          <span id="adminTopBadge" class="admin-pill admin-only hidden">Админ</span>
+          <span id="filterBadge" class="filter-chip hidden">
+            <span id="filterBadgeText"></span>
+            <button type="button" id="clearFiltersBtn" aria-label="Сбросить фильтры">×</button>
+          </span>
+        </div>
+      </header>
+
+      <!-- Плавающие кнопки управления картой справа -->
+      <div class="map-fabs">
+        <button type="button" id="gpsLocateBtn" class="fab" title="Моё местоположение" aria-label="Моё местоположение">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+          </svg>
+        </button>
+        <button type="button" id="fitAllBtn" class="fab" title="Показать все родники" aria-label="Показать все">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9" />
+            <polyline points="9 21 3 21 3 15" />
+            <line x1="21" y1="3" x2="14" y2="10" />
+            <line x1="3" y1="21" x2="10" y2="14" />
+          </svg>
+        </button>
+        <button type="button" id="rulerBtn" class="fab" title="Линейка расстояний" aria-label="Линейка">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z" />
+            <path d="m14.5 12.5 2-2M11.5 9.5 13.5 7.5M8.5 6.5 10.5 4.5" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Плашка линейки -->
+      <div id="rulerPill" class="floating-pill hidden">
+        <span>Линейка: <strong id="rulerDist">0 м</strong></span>
+        <button type="button" id="rulerUndoBtn">Назад</button>
+        <button type="button" id="rulerClearBtn">Сброс</button>
+        <button type="button" id="rulerDoneBtn" class="accent">Готово</button>
+      </div>
+
+      <!-- Плашка выбора точки на карте -->
+      <div id="pickBanner" class="floating-pill hidden">
+        <span>Нажмите на карту для выбора точки</span>
+        <button type="button" id="cancelPickBtn">Отмена</button>
+      </div>
+
+      <!-- Плашка автопроверки обновлений -->
+      <div id="updateBanner" class="floating-pill update-pill hidden" role="status">
+        <span id="updateBannerText"></span>
+        <button type="button" id="updateBannerAction" class="accent">Открыть</button>
+        <button type="button" id="updateBannerClose" aria-label="Скрыть">×</button>
+      </div>
+
+      <!-- Легенда -->
+      <div id="legendBox" class="legend-box">
+        <button type="button" id="legendToggle" class="legend-toggle">Легенда ▴</button>
+        <ul id="legendList" class="legend-list hidden">
+          <li><span class="leg-dot good"></span>Хорошее</li>
+          <li><span class="leg-dot warn"></span>Удовлетворительное</li>
+          <li><span class="leg-dot danger"></span>Требует внимания</li>
+          <li><span class="leg-dot cluster"></span>Группа родников</li>
+        </ul>
+      </div>
+
+      <!-- Панель-шторка: Паспорт родника -->
+      <section id="passportSheet" class="sheet hidden" aria-label="Паспорт родника">
+        <div class="sheet-handle"></div>
+        <div id="passportContent" class="sheet-scroll"></div>
+      </section>
+
+      <!-- Экран / Боковая панель: Список родников -->
+      <section id="listView" class="drawer-view list-panel hidden" aria-label="Список родников">
+        <div class="view-head">
+          <h2>Родники <span id="listCount" class="count-num">0</span></h2>
+          <select id="sortSelect" aria-label="Сортировка">
+            <option value="name">По алфавиту</option>
+            <option value="nearest">Ближайшие</option>
+            <option value="measurements">По замерам</option>
+          </select>
+        </div>
+        <div class="filters-row">
+          <select id="fFilterDistrict"><option value="">Все районы</option></select>
+          <select id="fFilterSanitary">
+            <option value="">Статус</option>
+            <option value="хорошее">хорошее</option>
+            <option value="удовлетворительное">удовлетворительное</option>
+            <option value="требует внимания">требует внимания</option>
+          </select>
+          <select id="fFilterCaptage">
+            <option value="">Каптаж</option>
+            <option value="каптаж">каптаж</option>
+            <option value="колодец">колодец</option>
+            <option value="труба">труба</option>
+            <option value="нет">нет</option>
+          </select>
+        </div>
+        <div id="springList" class="spring-list"></div>
+      </section>
+
+      <!-- Экран: Добавить родник (только для администратора) -->
+      <section id="addView" class="drawer-view modal-drawer hidden" aria-label="Добавить родник">
+        <div class="view-head">
+          <h2>Новый родник</h2>
+          <div class="head-actions">
+            <button type="button" id="resetAddBtn" class="btn-ghost">Сбросить</button>
+            <button type="button" class="close-drawer-btn desktop-only" data-close-drawer aria-label="Закрыть">×</button>
+          </div>
+        </div>
+        <form id="addForm" class="add-form">
+          <label class="field">
+            <span>Название родника *</span>
+            <input id="aName" type="text" placeholder="Например, Гремячий ключ" required />
+          </label>
+
+          <div class="coord-section">
+            <div class="coord-toolbar">
+              <button type="button" id="aGpsBtn" class="btn-solid btn-sm">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                </svg>
+                Определить GPS
+              </button>
+              <button type="button" id="aPickMapBtn" class="btn-outline btn-sm">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                  <circle cx="12" cy="10" r="3" />
+                </svg>
+                Указать на карте
+              </button>
+            </div>
+            <span id="aGpsStatus" class="helper-text">Координаты WGS-84</span>
+            <div class="grid-2">
+              <label class="field">
+                <span>Широта *</span>
+                <input id="aLat" type="number" step="0.000001" placeholder="55.419000" required />
+              </label>
+              <label class="field">
+                <span>Долгота *</span>
+                <input id="aLon" type="number" step="0.000001" placeholder="55.534000" required />
+              </label>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>Район</span>
+              <input id="aDistrict" type="text" placeholder="Бирский район" />
+            </label>
+            <label class="field">
+              <span>Населённый пункт</span>
+              <input id="aSettlement" type="text" placeholder="с. Баженово" />
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>Санитарное состояние</span>
+              <select id="aSanitary">
+                <option value="хорошее">хорошее</option>
+                <option value="удовлетворительное">удовлетворительное</option>
+                <option value="требует внимания">требует внимания</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Обустройство</span>
+              <select id="aCaptage">
+                <option value="каптаж">каптаж</option>
+                <option value="колодец">колодец</option>
+                <option value="труба">труба</option>
+                <option value="нет">нет</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Описание</span>
+            <textarea id="aDescription" rows="2" placeholder="Подъезд, дебит, особенности местности"></textarea>
+          </label>
+
+          <label class="field">
+            <span>Теги (через запятую)</span>
+            <input id="aTags" type="text" placeholder="питьевой, сруб, лесной" />
+          </label>
+
+          <div class="field">
+            <span>Фотографии</span>
+            <input id="aPhotoInput" type="file" accept="image/*" capture="environment" multiple class="hidden" />
+            <button type="button" id="aAddPhotoBtn" class="btn-outline">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="4" />
+              </svg>
+              Снять или выбрать фото
+            </button>
+            <div id="aPhotoGrid" class="photo-grid"></div>
+          </div>
+
+          <div class="field">
+            <span>Замеры воды</span>
+            <div class="meas-add-row">
+              <select id="aMeasParam">
+                <option value="temp_c|°C">Температура (°C)</option>
+                <option value="ph|pH">Кислотность (pH)</option>
+                <option value="debit_lps|л/с">Дебит (л/с)</option>
+                <option value="ec_us|мкСм/см">Электропров. (мкСм/см)</option>
+                <option value="nitrate_mgl|мг/л">Нитраты (мг/л)</option>
+                <option value="hardness|°Ж">Жёсткость (°Ж)</option>
+              </select>
+              <input id="aMeasVal" type="number" step="any" placeholder="Значение" />
+              <button type="button" id="aAddMeasBtn" class="btn-outline btn-sm">Добавить</button>
+            </div>
+            <div id="aMeasList" class="meas-list"></div>
+          </div>
+
+          <button type="submit" class="btn-solid full-btn">Сохранить родник</button>
         </form>
       </section>
 
-      <section class="card">
-        <h2>
-          <span>Собранные в поле (<span id="savedCount">0</span>)</span>
-          <button type="button" id="clearAllBtn" class="btn btn-sm btn-danger hidden">Очистить</button>
-        </h2>
-        <div id="springList" class="spring-list"></div>
+      <!-- Экран: Меню, аналитика и админ-вход -->
+      <section id="menuView" class="drawer-view modal-drawer hidden" aria-label="Меню">
+        <div class="view-head">
+          <h2>Меню</h2>
+          <div class="head-actions">
+            <span id="netBadge" class="net-badge">Онлайн</span>
+            <button type="button" class="close-drawer-btn desktop-only" data-close-drawer aria-label="Закрыть">×</button>
+          </div>
+        </div>
+
+        <div class="menu-scroll">
+          <input id="sapxFileInput" type="file" accept=".sapx,.zip" class="hidden" />
+
+          <div class="menu-group">
+            <div class="menu-group-title">Каталог и навигация</div>
+            <button type="button" id="importSapxBtn" class="menu-row">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <div class="menu-row-text">
+                <strong>Обновить каталог из файла .sapx</strong>
+                <span>Загрузить свежие родники и фото с диска</span>
+              </div>
+              <span class="chev">›</span>
+            </button>
+
+            <button type="button" id="exportSapxBtn" class="menu-row admin-only hidden">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <div class="menu-row-text">
+                <strong>Выгрузить каталог в .sapx</strong>
+                <span>Передать собранные в поле точки на ПК</span>
+              </div>
+              <span class="chev">›</span>
+            </button>
+
+            <button type="button" id="exportGpxBtn" class="menu-row">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <polygon points="3 11 22 2 13 21 11 13 3 11" />
+              </svg>
+              <div class="menu-row-text">
+                <strong>Экспорт точек в GPX</strong>
+                <span>Для OsmAnd, Organic Maps и навигаторов</span>
+              </div>
+              <span class="chev">›</span>
+            </button>
+          </div>
+
+          <div class="menu-group">
+            <div class="menu-group-title">Сводная аналитика</div>
+            <div id="analyticsContainer" class="analytics-wrap"></div>
+          </div>
+
+          <div class="menu-group">
+            <div class="menu-group-title">Доступ и система</div>
+            <button type="button" id="checkUpdatesBtn" class="menu-row">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <polyline points="23 4 23 10 17 10" />
+                <polyline points="1 20 1 14 7 14" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+              <div class="menu-row-text">
+                <strong>Проверить обновления</strong>
+                <span id="updateMenuSub">Версия приложения и свежий .sapx</span>
+              </div>
+              <span class="chev">›</span>
+            </button>
+
+            <button type="button" id="openAdminLoginBtn" class="menu-row reader-only">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+              <div class="menu-row-text">
+                <strong>Войти как администратор</strong>
+                <span>Добавление родников, фото и выгрузка .sapx</span>
+              </div>
+              <span class="chev">›</span>
+            </button>
+
+            <button type="button" id="resetSeedBtn" class="menu-row admin-only hidden">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <polyline points="1 4 1 10 7 10" />
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+              </svg>
+              <div class="menu-row-text">
+                <strong>Сбросить локальную базу</strong>
+                <span>Вернуть стартовый набор родников</span>
+              </div>
+              <span class="chev">›</span>
+            </button>
+
+            <button type="button" id="adminLogoutBtn" class="menu-row danger-row admin-only hidden">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              <div class="menu-row-text">
+                <strong>Выйти из режима администратора</strong>
+                <span>Вернуться в режим читателя</span>
+              </div>
+            </button>
+          </div>
+
+          <p class="about-foot">
+            SpringAtlas v2.0.2 · Автономный каталог родников (IndexedDB + кэш тайлов, формат .sapx).
+          </p>
+        </div>
       </section>
-    </main>
 
-    <div class="bottom-bar">
-      <div class="bottom-inner">
-        <button type="button" id="exportSapxBtn" class="btn btn-primary" disabled>
-          Выгрузить .sapx для ПК (0)
-        </button>
+      <!-- Модальное окно входа администратора -->
+      <div id="adminModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Вход администратора">
+        <div class="modal-dialog">
+          <div class="modal-head">
+            <h3>Вход администратора</h3>
+            <button type="button" id="closeAdminModalBtn" class="close-drawer-btn" aria-label="Закрыть">×</button>
+          </div>
+          <p class="helper-text">Введите пароль администратора для редактирования каталога и выгрузки пакетов .sapx.</p>
+          <form id="adminLoginForm" class="modal-form">
+            <input id="adminPwdInput" type="password" placeholder="Пароль" autocomplete="current-password" required />
+            <p id="adminLoginErr" class="err-text hidden"></p>
+            <div class="modal-btns">
+              <button type="button" id="cancelAdminBtn" class="btn-outline">Отмена</button>
+              <button type="submit" class="btn-solid">Войти</button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
 
-    <div id="toast" class="toast hidden" role="status"></div>
+      <!-- Лайтбокс фото -->
+      <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+        <button type="button" id="lbClose" class="lb-close" aria-label="Закрыть">×</button>
+        <img id="lbImg" alt="" />
+        <p id="lbCaption" class="lb-caption"></p>
+      </div>
+
+      <!-- Нижняя навигация (только для телефонов < 768px) -->
+      <nav id="bottomNav" class="bottom-nav cols-3" aria-label="Навигация">
+        <button type="button" data-tab="map" class="active">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+            <line x1="8" y1="2" x2="8" y2="18" />
+            <line x1="16" y1="6" x2="16" y2="22" />
+          </svg>
+          <span>Карта</span>
+        </button>
+        <button type="button" data-tab="list">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <line x1="8" y1="6" x2="21" y2="6" />
+            <line x1="8" y1="12" x2="21" y2="12" />
+            <line x1="8" y1="18" x2="21" y2="18" />
+            <circle cx="4" cy="6" r="1" fill="currentColor" />
+            <circle cx="4" cy="12" r="1" fill="currentColor" />
+            <circle cx="4" cy="18" r="1" fill="currentColor" />
+          </svg>
+          <span>Список</span>
+        </button>
+        <button type="button" data-tab="add" class="admin-only hidden">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="12" y1="8" x2="12" y2="16" />
+            <line x1="8" y1="12" x2="16" y2="12" />
+          </svg>
+          <span>Добавить</span>
+        </button>
+        <button type="button" data-tab="menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <line x1="3" y1="7" x2="21" y2="7" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="17" x2="21" y2="17" />
+          </svg>
+          <span>Меню</span>
+        </button>
+      </nav>
+
+      <div id="toast" class="toast hidden" role="status"></div>
+    </div>
 
     <script type="module" src="./app.js"></script>
   </body>

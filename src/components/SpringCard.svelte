@@ -746,10 +746,10 @@
 
   .tabs {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     border-bottom: 1px solid var(--border);
-    padding: 0 12px;
-    gap: 2px;
+    padding: 0 16px;
+    gap: 18px;
     flex-shrink: 0;
   }
 

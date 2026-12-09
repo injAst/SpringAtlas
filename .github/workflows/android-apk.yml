@@ -1,0 +1,75 @@
+name: Build Android APK
+
+on:
+  push:
+    tags:
+      - "release/*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to attach APK to (optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Prepare Android assets and icon
+        run: |
+          mkdir -p android-app/app/src/main/assets
+          cp -r mobile-pwa/* android-app/app/src/main/assets/
+          mkdir -p android-app/app/src/main/res/mipmap-xxxhdpi
+          cp src-tauri/icons/icon.png android-app/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Build Android APK
+        working-directory: android-app
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK artifact
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          cp android-app/app/build/outputs/apk/debug/app-debug.apk "SpringAtlas-${VER}-android.apk"
+          echo "APK_NAME=SpringAtlas-${VER}-android.apk" >> $GITHUB_ENV
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: ${{ env.APK_NAME }}
+
+      - name: Attach APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          fi
+          if [[ "$TAG" == release/* ]]; then
+            # Wait briefly in case release creation is still in progress
+            for i in 1 2 3 4 5; do
+              if gh release view "$TAG" >/dev/null 2>&1; then
+                gh release upload "$TAG" "$APK_NAME" --clobber
+                exit 0
+              fi
+              sleep 10
+            done
+          fi

@@ -131,3 +131,61 @@ export function buildZipBlob(entries) {
 
   return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
 }
+
+/**
+ * Распаковывает ZIP-архив (.sapx) в Map<string, Uint8Array>.
+ * Поддерживает STORE (0) и DEFLATE (8) через встроенный браузерный DecompressionStream.
+ */
+export async function readZipBlob(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+  const decoder = new TextDecoder("utf-8");
+
+  // Поиск End of Central Directory (0x06054b50) с конца файла
+  let eocdPos = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdPos = i;
+      break;
+    }
+  }
+  if (eocdPos < 0) throw new Error("Некорректный архив .sapx (не найден EOCD)");
+
+  const totalEntries = view.getUint16(eocdPos + 10, true);
+  let cdOffset = view.getUint32(eocdPos + 16, true);
+  const files = new Map();
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
+    const method = view.getUint16(cdOffset + 10, true);
+    const compSize = view.getUint32(cdOffset + 20, true);
+    const nameLen = view.getUint16(cdOffset + 28, true);
+    const extraLen = view.getUint16(cdOffset + 30, true);
+    const commentLen = view.getUint16(cdOffset + 32, true);
+    const localOffset = view.getUint32(cdOffset + 42, true);
+
+    const name = decoder.decode(bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+
+    if (name.endsWith("/")) continue;
+
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const localExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+
+    if (method === 0) {
+      files.set(name, new Uint8Array(rawSlice));
+    } else if (method === 8) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("Браузер не поддерживает распаковку DEFLATE");
+      }
+      const ds = new DecompressionStream("deflate-raw");
+      const stream = new Blob([rawSlice]).stream().pipeThrough(ds);
+      const decompressed = new Uint8Array(await new Response(stream).arrayBuffer());
+      files.set(name, decompressed);
+    }
+  }
+
+  return files;
+}
