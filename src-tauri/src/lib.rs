@@ -75,6 +75,13 @@ pub fn run() {
                     .asset_protocol_scope()
                     .allow_directory(&state.app_data_dir, true);
             }
+            if let Some(win) = app.get_webview_window("main") {
+                if let Ok(img) = image::load_from_memory(include_bytes!("../icons/128x128.png")) {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    let _ = win.set_icon(tauri::image::Image::new_owned(rgba.into_raw(), w, h));
+                }
+            }
             app.manage(state);
             Ok(())
         })
