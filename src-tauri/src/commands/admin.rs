@@ -8,8 +8,8 @@ use tauri::State;
 use uuid::Uuid;
 
 use crate::admin::auth::{
-    AdminStatusDto, create_backup, ensure_session_backup, has_admin_password, log_audit,
-    require_admin, set_admin_password, verify_admin_password,
+    AdminStatusDto, change_admin_password, create_backup, ensure_session_backup,
+    has_admin_password, log_audit, require_admin, set_admin_password, verify_admin_password,
 };
 use crate::db::AppState;
 use crate::db::models::{MeasurementDto, SpringDto, SpringFilter, SpringFullDto};
@@ -91,14 +91,11 @@ pub fn admin_check(state: State<'_, AppState>) -> Result<AdminStatusDto, String>
 
 #[tauri::command]
 pub fn admin_set_password(state: State<'_, AppState>, password: String) -> Result<AdminStatusDto, String> {
+    require_admin(&state)?;
     let conn = state
         .db
         .lock()
         .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
-
-    if has_admin_password(&conn)? {
-        require_admin(&state)?;
-    }
 
     set_admin_password(&conn, &password)?;
 
@@ -658,11 +655,7 @@ pub fn admin_change_password(
         .lock()
         .map_err(|e| format!("Ошибка доступа к БД: {e}"))?;
 
-    if !verify_admin_password(&conn, &current_password)? {
-        return Err("Текущий пароль указан неверно".to_string());
-    }
-    set_admin_password(&conn, &new_password)?;
-    Ok(())
+    change_admin_password(&conn, &current_password, &new_password)
 }
 
 fn query_buckets(conn: &Connection, column: &str) -> Result<Vec<CountBucketDto>, String> {

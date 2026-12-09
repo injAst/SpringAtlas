@@ -2,14 +2,12 @@
   import { adminStore } from "../stores/admin.svelte";
 
   let password = $state("");
-  let confirmPassword = $state("");
   let error = $state("");
   let busy = $state(false);
 
   $effect(() => {
     if (adminStore.loginModalOpen) {
       password = "";
-      confirmPassword = "";
       error = "";
     }
   });
@@ -19,22 +17,13 @@
     error = "";
 
     if (password.trim().length < 4) {
-      error = "Введите пароль длиной не менее 4 символов";
-      return;
-    }
-
-    if (!adminStore.hasPassword && password !== confirmPassword) {
-      error = "Пароли не совпадают";
+      error = "Введите пароль администратора";
       return;
     }
 
     busy = true;
     try {
-      if (adminStore.hasPassword) {
-        await adminStore.login(password);
-      } else {
-        await adminStore.setupPassword(password);
-      }
+      await adminStore.login(password);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -56,9 +45,7 @@
   >
     <div class="modal-card" role="presentation" onclick={(e) => e.stopPropagation()}>
       <div class="modal-head">
-        <h3>
-          {adminStore.hasPassword ? "Вход администратора" : "Первичная настройка пароля"}
-        </h3>
+        <h3>Вход администратора</h3>
         <button
           type="button"
           class="close-btn"
@@ -70,11 +57,7 @@
       </div>
 
       <p class="modal-sub">
-        {#if adminStore.hasPassword}
-          Введите пароль для редактирования каталога, загрузки фото, замеров и создания бэкапов.
-        {:else}
-          Пароль администратора ещё не задан. Придумайте пароль (он хранится локально в виде Argon2-хэша).
-        {/if}
+        Введите пароль администратора для редактирования каталога, загрузки фото, замеров и создания бэкапов.
       </p>
 
       <form onsubmit={handleSubmit} class="modal-form">
@@ -83,24 +66,11 @@
           <input
             type="password"
             bind:value={password}
-            placeholder="Минимум 4 символа"
-            autocomplete={adminStore.hasPassword ? "current-password" : "new-password"}
+            placeholder="Введите пароль"
+            autocomplete="current-password"
             required
           />
         </label>
-
-        {#if !adminStore.hasPassword}
-          <label class="field">
-            <span>Повторите пароль</span>
-            <input
-              type="password"
-              bind:value={confirmPassword}
-              placeholder="Повторите пароль"
-              autocomplete="new-password"
-              required
-            />
-          </label>
-        {/if}
 
         {#if error}
           <p class="form-error">{error}</p>
@@ -115,7 +85,7 @@
             Отмена
           </button>
           <button type="submit" class="btn-primary" disabled={busy}>
-            {busy ? "Проверка…" : adminStore.hasPassword ? "Войти" : "Установить и войти"}
+            {busy ? "Проверка…" : "Войти"}
           </button>
         </div>
       </form>
