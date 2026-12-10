@@ -4,9 +4,11 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
+import android.view.Window;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -23,10 +25,15 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.webkit.WebViewAssetLoader;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends AppCompatActivity {
     private static final int REQ_FILE_CHOOSER = 1001;
@@ -34,6 +41,7 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
+    private long lastBackPressMs = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -151,11 +159,39 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
+        if (webView == null) {
             super.onBackPressed();
+            return;
         }
+        webView.evaluateJavascript(
+                "(typeof window.handleAndroidBack === 'function') ? window.handleAndroidBack() : 'exit'",
+                result -> {
+                    if (result != null && result.contains("handled")) {
+                        return;
+                    }
+                    long now = System.currentTimeMillis();
+                    if (now - lastBackPressMs < 2000L) {
+                        finish();
+                    } else {
+                        lastBackPressMs = now;
+                        Toast.makeText(
+                                MainActivity.this,
+                                "Нажмите «Назад» ещё раз для выхода",
+                                Toast.LENGTH_SHORT
+                        ).show();
+                    }
+                }
+        );
+    }
+
+    private void applySystemBarTheme(boolean isDark) {
+        Window window = getWindow();
+        int bgColor = isDark ? Color.parseColor("#161D27") : Color.parseColor("#FFFFFF");
+        window.setStatusBarColor(bgColor);
+        window.setNavigationBarColor(bgColor);
+        WindowInsetsControllerCompat ctrl = new WindowInsetsControllerCompat(window, window.getDecorView());
+        ctrl.setAppearanceLightStatusBars(!isDark);
+        ctrl.setAppearanceLightNavigationBars(!isDark);
     }
 
     @Override
@@ -164,6 +200,86 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public class AndroidBridge {
+        @JavascriptInterface
+        public void setSystemBarTheme(boolean isDark) {
+            runOnUiThread(() -> applySystemBarTheme(isDark));
+        }
+
+        @JavascriptInterface
+        public void openNavigator(double lat, double lon, String label) {
+            runOnUiThread(() -> {
+                try {
+                    String encoded = Uri.encode(label != null ? label : "Родник");
+                    Uri geoUri = Uri.parse("geo:" + lat + "," + lon + "?q=" + lat + "," + lon + "(" + encoded + ")");
+                    Intent intent = new Intent(Intent.ACTION_VIEW, geoUri);
+                    startActivity(Intent.createChooser(intent, "Открыть в навигаторе"));
+                } catch (Exception e) {
+                    String fallback = "https://yandex.ru/maps/?pt=" + lon + "," + lat + "&z=15&l=map";
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fallback)));
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void downloadSapx(String urlStr, String fileName, String sig) {
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    String currentUrl = urlStr;
+                    for (int hops = 0; hops < 6; hops++) {
+                        conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(30000);
+                        conn.setRequestProperty("User-Agent", "SpringAtlas-Android/2.2");
+                        int code = conn.getResponseCode();
+                        if (code == HttpURLConnection.HTTP_MOVED_PERM
+                                || code == HttpURLConnection.HTTP_MOVED_TEMP
+                                || code == HttpURLConnection.HTTP_SEE_OTHER
+                                || code == 307 || code == 308) {
+                            String next = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (next == null || next.isEmpty()) break;
+                            currentUrl = next;
+                            continue;
+                        }
+                        if (code < 200 || code >= 300) {
+                            throw new Exception("HTTP " + code);
+                        }
+                        break;
+                    }
+                    if (conn == null) throw new Exception("Пустое соединение");
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    try (InputStream is = conn.getInputStream()) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = is.read(buf)) != -1) {
+                            baos.write(buf, 0, n);
+                        }
+                    }
+                    String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                    String safeName = (fileName != null ? fileName : "update.sapx").replace("'", "");
+                    String safeSig = (sig != null ? sig : "").replace("'", "");
+                    runOnUiThread(() -> webView.evaluateJavascript(
+                            "window.onAndroidSapxDownloaded && window.onAndroidSapxDownloaded('"
+                                    + safeName + "','" + b64 + "','" + safeSig + "')",
+                            null
+                    ));
+                } catch (Exception e) {
+                    String msg = (e.getMessage() != null ? e.getMessage() : "Ошибка сети").replace("'", "");
+                    runOnUiThread(() -> webView.evaluateJavascript(
+                            "window.onAndroidSapxError && window.onAndroidSapxError('" + msg + "')",
+                            null
+                    ));
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }).start();
+        }
+
         @JavascriptInterface
         public void shareFile(String fileName, String base64Data, String mimeType) {
             runOnUiThread(() -> {

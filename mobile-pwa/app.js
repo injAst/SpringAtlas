@@ -9,9 +9,15 @@ if (typeof maplibregl.setWorkerUrl === "function") {
 const DB_NAME = "springatlas_mobile_v2";
 const STORE_SPRINGS = "springs";
 const STORE_MEDIA = "media";
-const APP_VERSION = "2.0.2";
+const APP_VERSION = "2.1.0";
 const GITHUB_RELEASES_API = "https://api.github.com/repos/injAst/SpringAtlas/releases/latest";
 const LAST_SAPX_SIG_KEY = "sa.mobile.lastSapxSig";
+const FAVORITES_KEY = "sa.mobile.favorites";
+const RECENT_SEARCHES_KEY = "sa.mobile.recentSearches";
+const ONBOARDING_DONE_KEY = "sa.mobile.onboardingDone";
+
+const STAR_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+const STAR_FILLED_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
 
 // Солёные SHA-256 хэши двух встроенных аккаунтов администратора (открытые пароли не хранятся)
 const ADMIN_SALT = "sa_mob_salt_2026:";
@@ -95,6 +101,7 @@ let isAdmin = sessionStorage.getItem(ADMIN_SESSION_KEY) === "1";
 
 let allSprings = [];
 let selectedId = null;
+let sheetState = "half"; // "mini" | "half" | "expanded"
 let passportTab = "overview";
 let markers = [];
 let userMarker = null;
@@ -104,13 +111,63 @@ let rulerActive = false;
 let rulerPoints = [];
 let draftPhotos = [];
 let draftMeasurements = [];
+let editingSpringId = null;
 const mediaUrlCache = new Map();
+
+// Состояние фотогалереи (лайтбокса)
+let lbSpringName = "";
+let lbPhotos = []; // [{ url, caption, taken_at }]
+let lbIndex = 0;
+let lbCompareMode = false;
+let lbScale = 1;
+let lbTx = 0;
+let lbTy = 0;
 
 let filterQuery = "";
 let filterDistrict = "";
 let filterSanitary = "";
 let filterCaptage = "";
+let onlyFavorites = false;
+let onlyPdkViolations = false;
 let sortBy = "name";
+let recentSearches = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === "string").slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+})();
+let favoriteIds = new Set(
+  (() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch {
+      return [];
+    }
+  })()
+);
+
+function toggleFavorite(id) {
+  if (favoriteIds.has(id)) {
+    favoriteIds.delete(id);
+    showToast("Убрано из избранного");
+  } else {
+    favoriteIds.add(id);
+    showToast("Добавлено в избранное");
+  }
+  try {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify([...favoriteIds]));
+  } catch {
+    // ignore
+  }
+  refreshAllViews();
+  if (selectedId === id) {
+    const sp = allSprings.find((x) => x.id === id);
+    if (sp) renderPassportContent(sp);
+  }
+}
 
 function showToast(msg) {
   const el = $("toast");
@@ -255,15 +312,22 @@ async function ensureSeedCatalog() {
 
 // --- Фильтрация и сортировка ---
 function getFilteredSprings() {
-  const q = filterQuery.trim().toLowerCase();
+  const tokens = filterQuery
+    .trim()
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .map((t) => t.replace(/^[#?*]+/, ""))
+    .filter(Boolean);
   const list = allSprings.filter((s) => {
     if (s.deleted_at) return false;
+    if (onlyFavorites && !favoriteIds.has(s.id)) return false;
+    if (onlyPdkViolations && !(s.measurements || []).some((m) => isPdkViolation(m))) return false;
     if (filterDistrict && s.district !== filterDistrict) return false;
     if (filterSanitary && s.sanitary_state !== filterSanitary) return false;
     if (filterCaptage && s.captage !== filterCaptage) return false;
-    if (q) {
-      const hay = `${s.name} ${s.alt_names || ""} ${s.description || ""} ${s.tags || ""} ${s.district || ""} ${s.nearest_settlement || ""}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+    if (tokens.length > 0) {
+      const hay = `${s.name} ${s.alt_names || ""} ${s.description || ""} ${s.tags || ""} ${s.district || ""} ${s.nearest_settlement || ""} ${s.captage || ""} ${s.usage || ""} ${s.sanitary_state || ""} ${s.spring_type || ""}`.toLowerCase();
+      if (!tokens.every((t) => hay.includes(t))) return false;
     }
     return true;
   });
@@ -288,6 +352,8 @@ function getFilteredSprings() {
 
 function updateFilterChip() {
   const parts = [];
+  if (onlyFavorites) parts.push("Избранные");
+  if (onlyPdkViolations) parts.push("> ПДК");
   if (filterDistrict) parts.push(filterDistrict);
   if (filterSanitary) parts.push(filterSanitary);
   if (filterCaptage) parts.push(filterCaptage);
@@ -321,10 +387,13 @@ function initMap() {
   map.on("load", () => {
     syncRulerLayer();
     renderMarkers();
+    updateCompassUi();
   });
   map.on("style.load", () => syncRulerLayer());
   // Пересчитываем кластеры ТОЛЬКО при изменении зума (а не при каждом сдвиге карты!)
   map.on("zoomend", () => renderMarkers());
+  map.on("rotate", updateCompassUi);
+  map.on("pitch", updateCompassUi);
 
   map.on("click", (e) => {
     if (pickingOnMap) {
@@ -347,6 +416,20 @@ function initMap() {
       closePassport();
     }
   });
+}
+
+function updateCompassUi() {
+  if (!map) return;
+  const btn = $("compassBtn");
+  if (!btn) return;
+  const bearing = map.getBearing();
+  const pitch = map.getPitch();
+  const rotated = Math.abs(bearing) > 1 || pitch > 1;
+  btn.classList.toggle("compass-hidden", !rotated);
+  const needle = btn.querySelector(".compass-needle");
+  if (needle) {
+    needle.style.transform = `rotate(${-bearing}deg)`;
+  }
 }
 
 function clearMarkers() {
@@ -480,6 +563,33 @@ function updateRulerUi() {
   $("rulerDist").textContent = formatDist(km);
 }
 
+function setSheetState(nextState) {
+  sheetState = nextState;
+  const sheet = $("passportSheet");
+  sheet.classList.remove("mini", "expanded", "dragging");
+  sheet.style.transform = "";
+  sheet.style.maxHeight = "";
+  if (nextState === "mini") sheet.classList.add("mini");
+  if (nextState === "expanded") sheet.classList.add("expanded");
+
+  if (!isWideScreen() && selectedId && map) {
+    const sp = allSprings.find((x) => x.id === selectedId);
+    if (sp) {
+      const bottomPad =
+        nextState === "mini"
+          ? 170
+          : nextState === "expanded"
+            ? Math.round(window.innerHeight * 0.72)
+            : Math.round(window.innerHeight * 0.58);
+      map.easeTo({
+        center: [sp.lon, sp.lat],
+        padding: { top: 108, bottom: bottomPad, left: 20, right: 20 },
+        duration: 260,
+      });
+    }
+  }
+}
+
 // --- Паспорт родника ---
 async function openPassport(id) {
   selectedId = id;
@@ -491,8 +601,10 @@ async function openPassport(id) {
     switchTab("map");
   }
   const sheet = $("passportSheet");
-  sheet.classList.remove("expanded", "dragging");
+  sheetState = "half";
+  sheet.classList.remove("mini", "expanded", "dragging");
   sheet.style.transform = "";
+  sheet.style.maxHeight = "";
 
   updateSelectedMarkerClass();
   await renderPassportContent(sp);
@@ -515,10 +627,12 @@ async function openPassport(id) {
 
 function closePassport() {
   selectedId = null;
+  sheetState = "half";
   const sheet = $("passportSheet");
   sheet.classList.add("hidden");
-  sheet.classList.remove("expanded", "dragging");
+  sheet.classList.remove("mini", "expanded", "dragging");
   sheet.style.transform = "";
+  sheet.style.maxHeight = "";
   updateSelectedMarkerClass();
   map?.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 240 });
   if (isWideScreen()) renderSpringList();
@@ -534,6 +648,10 @@ async function renderPassportContent(sp) {
     .split(",")
     .map((t) => t.trim())
     .filter(Boolean);
+  const isFav = favoriteIds.has(sp.id);
+  const liveDist = userCoords
+    ? ` · ${formatDist(haversineKm(userCoords.lat, userCoords.lon, sp.lat, sp.lon))} от вас`
+    : "";
 
   const root = $("passportContent");
   root.innerHTML = `
@@ -546,14 +664,16 @@ async function renderPassportContent(sp) {
                <span style="font-size:12px">Фотографии не добавлены</span>
              </div>`
       }
+      <button type="button" id="favSheetBtn" class="hero-fav ${isFav ? "active" : ""}" aria-label="${isFav ? "Убрать из избранного" : "В избранное"}" title="${isFav ? "Убрать из избранного" : "В избранное"}">${isFav ? STAR_FILLED_SVG : STAR_SVG}</button>
       <button type="button" id="closeSheetBtn" class="hero-close" aria-label="Закрыть">×</button>
       ${sp.sanitary_state ? `<span class="hero-status tone-${tone}">${sp.sanitary_state}</span>` : ""}
+      ${photos.length > 1 ? `<span class="hero-photo-count">1 / ${photos.length}</span>` : ""}
     </div>
 
     <div class="sheet-body">
       <div class="sheet-title">
         <h2>${sp.name}</h2>
-        <p>${sp.district || "Район не указан"}${sp.nearest_settlement ? ` · ${sp.nearest_settlement}` : ""}</p>
+        <p>${sp.district || "Район не указан"}${sp.nearest_settlement ? ` · ${sp.nearest_settlement}` : ""}${liveDist}</p>
       </div>
 
       <div class="tabs">
@@ -561,9 +681,19 @@ async function renderPassportContent(sp) {
         <button type="button" id="tabMeas" class="${passportTab === "measurements" ? "active" : ""}">Замеры (${measurements.length})</button>
       </div>
 
+      <div class="sheet-extra" style="display:flex;flex-direction:column;gap:12px">
       ${
         passportTab === "overview"
           ? `
+        ${
+          isAdmin
+            ? `<div class="passport-admin-bar">
+                <button type="button" id="editSpringBtn" class="btn-outline btn-sm">Редактировать</button>
+                <button type="button" id="quickAddPhotoBtn" class="btn-outline btn-sm">+ Фото</button>
+              </div>`
+            : ""
+        }
+        ${photos.length > 1 ? `<div id="passportThumbs" class="passport-thumbs"></div>` : ""}
         <p class="helper-text" style="color:var(--text-secondary);font-size:13.5px">${sp.description || "Описание родника пока не заполнено."}</p>
         ${sp.threats ? `<div style="padding:9px 11px;border-radius:9px;background:var(--danger-bg);color:var(--danger);font-size:12.5px"><strong>Угрозы:</strong> ${sp.threats}</div>` : ""}
         ${
@@ -585,11 +715,29 @@ async function renderPassportContent(sp) {
       `
           : `
         ${
+          isAdmin
+            ? `<div class="inline-meas-form">
+                <div class="inline-meas-row">
+                  <select id="qMeasParam">
+                    <option value="temp_c|°C">Температура (°C)</option>
+                    <option value="ph|pH">Кислотность (pH)</option>
+                    <option value="debit_lps|л/с">Дебит (л/с)</option>
+                    <option value="ec_us|мкСм/см">Электропров. (мкСм/см)</option>
+                    <option value="nitrate_mgl|мг/л">Нитраты (мг/л)</option>
+                    <option value="hardness|°Ж">Жёсткость (°Ж)</option>
+                  </select>
+                  <input id="qMeasVal" type="number" step="any" placeholder="Значение" />
+                </div>
+                <button type="button" id="qAddMeasBtn" class="btn-solid btn-sm">+ Добавить замер</button>
+              </div>`
+            : ""
+        }
+        ${
           measurements.length === 0
             ? `<p class="helper-text">Гидрологические замеры пока не добавлены.</p>`
             : `
           <table class="meas-table">
-            <thead><tr><th>Дата</th><th>Показатель</th><th>Значение</th></tr></thead>
+            <thead><tr><th>Дата</th><th>Показатель</th><th>Значение</th>${isAdmin ? "<th></th>" : ""}</tr></thead>
             <tbody>
               ${measurements
                 .map((m) => {
@@ -598,6 +746,7 @@ async function renderPassportContent(sp) {
                     <td>${m.measured_at}</td>
                     <td>${PARAM_LABELS[m.parameter] || m.parameter}</td>
                     <td class="${bad ? "pdk-warn" : ""}">${m.value} ${m.unit}${bad ? " (> ПДК)" : ""}</td>
+                    ${isAdmin ? `<td><button type="button" class="meas-del-btn" data-del-meas="${m.id}" aria-label="Удалить замер">×</button></td>` : ""}
                   </tr>`;
                 })
                 .join("")}
@@ -607,16 +756,19 @@ async function renderPassportContent(sp) {
         }
       `
       }
+      </div>
     </div>
 
     <div class="sheet-actions">
       <button type="button" id="shareSpringBtn" class="btn-outline">Поделиться</button>
+      <button type="button" id="posterSpringBtn" class="btn-outline">Постер</button>
       <button type="button" id="navSpringBtn" class="btn-solid">Навигатор</button>
       ${isAdmin ? `<button type="button" id="delSpringBtn" class="btn-outline" style="color:var(--danger);border-color:rgba(185,28,28,.35);flex:0 0 auto">Удалить</button>` : ""}
     </div>
   `;
 
   $("closeSheetBtn").onclick = closePassport;
+  $("favSheetBtn").onclick = () => toggleFavorite(sp.id);
   $("tabOverview").onclick = () => {
     passportTab = "overview";
     renderPassportContent(sp);
@@ -627,12 +779,82 @@ async function renderPassportContent(sp) {
   };
 
   if ($("heroImg") && (fullCoverUrl || coverUrl)) {
-    $("heroImg").onclick = () => {
-      $("lbImg").src = fullCoverUrl || coverUrl;
-      $("lbCaption").textContent = photos[0]?.caption || sp.name;
-      $("lightbox").classList.remove("hidden");
+    $("heroImg").onclick = () => openLightbox(sp, 0);
+  }
+
+  if ($("passportThumbs") && photos.length > 1) {
+    const strip = $("passportThumbs");
+    photos.forEach((p, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "passport-thumb";
+      btn.setAttribute("aria-label", `Фото ${idx + 1}`);
+      const img = document.createElement("img");
+      getMediaUrl(`thumbs/${p.file_name}`).then((u) => {
+        if (u) img.src = u;
+      });
+      btn.appendChild(img);
+      btn.onclick = () => openLightbox(sp, idx);
+      strip.appendChild(btn);
+    });
+  }
+
+  if ($("editSpringBtn")) {
+    $("editSpringBtn").onclick = () => openEditView(sp);
+  }
+  if ($("quickAddPhotoBtn")) {
+    $("quickAddPhotoBtn").onclick = () => $("quickPhotoInput").click();
+  }
+
+  if ($("qAddMeasBtn")) {
+    $("qAddMeasBtn").onclick = async () => {
+      const raw = $("qMeasVal").value.trim().replace(",", ".");
+      const num = Number(raw);
+      if (!raw || !Number.isFinite(num)) return showToast("Введите числовое значение");
+      const [parameter, unit] = $("qMeasParam").value.split("|");
+      const now = new Date().toISOString();
+      const newMeas = {
+        id: uuidv4(),
+        spring_id: sp.id,
+        measured_at: now.slice(0, 10),
+        parameter,
+        value: num,
+        unit,
+        method: "полевой замер (Mobile)",
+        author: "mobile",
+        created_at: now,
+      };
+      const updatedSp = {
+        ...sp,
+        measurements: [newMeas, ...(sp.measurements || [])],
+        updated_at: now,
+        revision: (sp.revision || 1) + 1,
+      };
+      await idbPut(STORE_SPRINGS, updatedSp);
+      allSprings = await idbGetAll(STORE_SPRINGS);
+      refreshAllViews();
+      await renderPassportContent(updatedSp);
+      showToast(`Замер добавлен (rev. ${updatedSp.revision})`);
     };
   }
+
+  root.querySelectorAll("[data-del-meas]").forEach((btn) => {
+    btn.onclick = async () => {
+      const mid = btn.dataset.delMeas;
+      const now = new Date().toISOString();
+      const updatedSp = {
+        ...sp,
+        measurements: (sp.measurements || []).filter((m) => m.id !== mid),
+        updated_at: now,
+        revision: (sp.revision || 1) + 1,
+      };
+      await idbPut(STORE_SPRINGS, updatedSp);
+      allSprings = await idbGetAll(STORE_SPRINGS);
+      refreshAllViews();
+      await renderPassportContent(updatedSp);
+      showToast("Замер удалён");
+    };
+  });
 
   root.querySelectorAll(".tag-btn").forEach((btn) => {
     btn.onclick = () => {
@@ -666,7 +888,13 @@ async function renderPassportContent(sp) {
     showToast("Карточка скопирована в буфер");
   };
 
+  $("posterSpringBtn").onclick = () => exportSpringPosterPng(sp);
+
   $("navSpringBtn").onclick = () => {
+    if (window.AndroidBridge && typeof window.AndroidBridge.openNavigator === "function") {
+      window.AndroidBridge.openNavigator(sp.lat, sp.lon, sp.name);
+      return;
+    }
     const url = `https://yandex.ru/maps/?pt=${sp.lon.toFixed(6)},${sp.lat.toFixed(6)}&z=15&l=map`;
     window.open(url, "_blank", "noopener,noreferrer");
   };
@@ -706,7 +934,9 @@ async function renderSpringList() {
   wrap.innerHTML = "";
   for (const sp of items) {
     const tone = getTone(sp.sanitary_state);
-    const dist = sortBy === "nearest" ? formatDist(haversineKm(refPt.lat, refPt.lon, sp.lat, sp.lon)) : "";
+    const showDist = Boolean(userCoords) || sortBy === "nearest";
+    const dist = showDist ? formatDist(haversineKm(refPt.lat, refPt.lon, sp.lat, sp.lon)) : "";
+    const isFav = favoriteIds.has(sp.id);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `spring-item${sp.id === selectedId ? " active" : ""}`;
@@ -714,7 +944,7 @@ async function renderSpringList() {
       <div class="item-thumb tone-${tone}">${DROPLET_SVG}</div>
       <div class="item-info">
         <div class="item-top">
-          <span class="item-name">${sp.name}</span>
+          <span class="item-name">${isFav ? `<span class="fav-star-inline">★</span>` : ""}${sp.name}</span>
           ${dist ? `<span class="item-dist">${dist}</span>` : ""}
         </div>
         <div class="item-sub">${sp.district || "Район не указан"}${sp.nearest_settlement ? ` · ${sp.nearest_settlement}` : ""}</div>
@@ -874,7 +1104,13 @@ function renderDraftPhotos() {
     const tile = document.createElement("div");
     tile.className = "photo-tile";
     const img = document.createElement("img");
-    img.src = URL.createObjectURL(new Blob([p.thumb256], { type: "image/jpeg" }));
+    if (p.thumb256) {
+      img.src = URL.createObjectURL(new Blob([p.thumb256], { type: "image/jpeg" }));
+    } else if (p.file_name) {
+      getMediaUrl(`thumbs/${p.file_name}`).then((u) => {
+        if (u) img.src = u;
+      });
+    }
     const del = document.createElement("button");
     del.type = "button";
     del.className = "photo-del";
@@ -1087,14 +1323,42 @@ function closeDrawers() {
   }
 }
 
-function openAddView() {
+function openAddView(resetIfNew = false) {
   if (!isAdmin) return showToast("Требуется вход администратора");
+  if (resetIfNew) {
+    editingSpringId = null;
+    $("addViewTitle").textContent = "Новый родник";
+    $("addSubmitBtn").textContent = "Сохранить родник";
+  }
   if (isWideScreen()) {
     $("menuView").classList.add("hidden");
     $("addView").classList.remove("hidden");
   } else {
     switchTab("add");
   }
+}
+
+function openEditView(sp) {
+  if (!isAdmin) return showToast("Требуется вход администратора");
+  editingSpringId = sp.id;
+  $("addViewTitle").textContent = "Редактировать родник";
+  $("addSubmitBtn").textContent = "Сохранить изменения";
+  $("aName").value = sp.name || "";
+  $("aLat").value = Number(sp.lat).toFixed(6);
+  $("aLon").value = Number(sp.lon).toFixed(6);
+  $("aGpsStatus").textContent = `Редактирование (rev. ${sp.revision || 1})`;
+  $("aDistrict").value = sp.district || "";
+  $("aSettlement").value = sp.nearest_settlement || "";
+  $("aSanitary").value = sp.sanitary_state || "хорошее";
+  $("aCaptage").value = sp.captage || "каптаж";
+  $("aDescription").value = sp.description || "";
+  $("aTags").value = sp.tags || "";
+  draftPhotos = (sp.photos || []).map((p) => ({ ...p, isExisting: true }));
+  draftMeasurements = (sp.measurements || []).map((m) => ({ ...m }));
+  renderDraftPhotos();
+  renderDraftMeasurements();
+  closePassport();
+  openAddView(false);
 }
 
 function switchTab(tab) {
@@ -1125,6 +1389,13 @@ function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
   localStorage.setItem("sa.mobile.theme", theme);
   $("themeBtn").innerHTML = theme === "dark" ? SUN_SVG : MOON_SVG;
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute("content", theme === "dark" ? "#161d27" : "#ffffff");
+  }
+  if (window.AndroidBridge && typeof window.AndroidBridge.setSystemBarTheme === "function") {
+    window.AndroidBridge.setSystemBarTheme(theme === "dark");
+  }
 }
 
 function updateNetBadge() {
@@ -1138,19 +1409,651 @@ function updateNetBadge() {
   }
 }
 
-// --- Жесты (свайпы для шторки паспорта, лайтбокса и экранов) ---
+// --- Нативная фотогалерея (свайп, pinch-to-zoom, Было/Стало) ---
+function applyLightboxTransform(instant = false) {
+  const img = $("lbImg");
+  if (!img) return;
+  img.classList.toggle("zooming", instant);
+  img.style.transform = `translate3d(${lbTx}px, ${lbTy}px, 0) scale(${lbScale})`;
+}
+
+function resetLightboxZoom() {
+  lbScale = 1;
+  lbTx = 0;
+  lbTy = 0;
+  applyLightboxTransform(false);
+}
+
+function closeLightbox() {
+  $("lightbox").classList.add("hidden");
+  lbCompareMode = false;
+  resetLightboxZoom();
+}
+
+function renderLightboxSlide() {
+  if (!lbPhotos.length) return;
+  lbIndex = ((lbIndex % lbPhotos.length) + lbPhotos.length) % lbPhotos.length;
+  const item = lbPhotos[lbIndex];
+  resetLightboxZoom();
+  $("lbCounter").textContent = `${lbIndex + 1} / ${lbPhotos.length}`;
+  $("lbImg").src = item.url;
+  const capParts = [item.caption || lbSpringName, item.taken_at].filter(Boolean);
+  $("lbCaption").textContent = capParts.join(" · ");
+  const multi = lbPhotos.length > 1;
+  $("lbPrev").classList.toggle("hidden", !multi || lbCompareMode);
+  $("lbNext").classList.toggle("hidden", !multi || lbCompareMode);
+  $("lbCompareBtn").classList.toggle("hidden", !multi);
+  $("lbCompareBtn").classList.toggle("active", lbCompareMode);
+  $("lbStage").classList.toggle("hidden", lbCompareMode);
+  $("lbCompareWrap").classList.toggle("hidden", !lbCompareMode);
+}
+
+function syncComparePhotos() {
+  if (lbPhotos.length < 2) return;
+  const bIdx = Math.max(0, Math.min(lbPhotos.length - 1, Number($("lbCmpBeforeSel").value) || 0));
+  const aIdx = Math.max(0, Math.min(lbPhotos.length - 1, Number($("lbCmpAfterSel").value) || lbPhotos.length - 1));
+  $("lbCmpBefore").src = lbPhotos[bIdx].url;
+  $("lbCmpAfter").src = lbPhotos[aIdx].url;
+  const bLabel = lbPhotos[bIdx].taken_at || `Фото ${bIdx + 1}`;
+  const aLabel = lbPhotos[aIdx].taken_at || `Фото ${aIdx + 1}`;
+  $("lbCaption").textContent = `Сравнение: ${bLabel} → ${aLabel}`;
+}
+
+async function openLightbox(sp, startIdx = 0) {
+  const raw = sp.photos || [];
+  if (!raw.length) return;
+  const resolved = [];
+  for (const p of raw) {
+    const url = (await getMediaUrl(`originals/${p.file_name}`)) || (await getMediaUrl(`thumbs/${p.file_name}`));
+    if (url) {
+      resolved.push({ url, caption: p.caption || "", taken_at: p.taken_at || "" });
+    }
+  }
+  if (!resolved.length) return;
+
+  lbSpringName = sp.name || "";
+  lbPhotos = resolved;
+  lbIndex = Math.max(0, Math.min(resolved.length - 1, startIdx));
+  lbCompareMode = false;
+
+  const bSel = $("lbCmpBeforeSel");
+  const aSel = $("lbCmpAfterSel");
+  const opts = resolved
+    .map((p, i) => `<option value="${i}">Фото ${i + 1}${p.taken_at ? ` (${p.taken_at})` : ""}</option>`)
+    .join("");
+  bSel.innerHTML = opts;
+  aSel.innerHTML = opts;
+  bSel.value = "0";
+  aSel.value = String(resolved.length - 1);
+  $("lbCmpPickers").classList.toggle("hidden", resolved.length <= 2);
+  $("lbCompareBox").style.setProperty("--cmp", "50%");
+
+  renderLightboxSlide();
+  $("lightbox").classList.remove("hidden");
+}
+
+function setupLightboxGestures() {
+  const stage = $("lbStage");
+  const cmpBox = $("lbCompareBox");
+
+  let mode = null; // "swipe" | "pan" | "pinch"
+  let startX = 0;
+  let startY = 0;
+  let startTx = 0;
+  let startTy = 0;
+  let startDist = 0;
+  let startScale = 1;
+  let lastTapMs = 0;
+
+  const touchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  stage.addEventListener(
+    "touchstart",
+    (e) => {
+      if (lbCompareMode) return;
+      if (e.touches.length === 2) {
+        mode = "pinch";
+        startDist = touchDist(e.touches[0], e.touches[1]);
+        startScale = lbScale;
+      } else if (e.touches.length === 1) {
+        const now = performance.now();
+        if (now - lastTapMs < 280) {
+          lastTapMs = 0;
+          if (lbScale > 1.1) {
+            resetLightboxZoom();
+          } else {
+            lbScale = 2.2;
+            lbTx = 0;
+            lbTy = 0;
+            applyLightboxTransform(false);
+          }
+          mode = null;
+          return;
+        }
+        lastTapMs = now;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        startTx = lbTx;
+        startTy = lbTy;
+        mode = lbScale > 1.05 ? "pan" : "swipe";
+      }
+    },
+    { passive: true }
+  );
+
+  stage.addEventListener(
+    "touchmove",
+    (e) => {
+      if (lbCompareMode) return;
+      if (mode === "pinch" && e.touches.length === 2) {
+        e.preventDefault();
+        const dist = touchDist(e.touches[0], e.touches[1]);
+        lbScale = Math.max(1, Math.min(4, startScale * (dist / Math.max(1, startDist))));
+        if (lbScale <= 1.02) {
+          lbTx = 0;
+          lbTy = 0;
+        }
+        applyLightboxTransform(true);
+      } else if (mode === "pan" && e.touches.length === 1) {
+        e.preventDefault();
+        lbTx = startTx + (e.touches[0].clientX - startX);
+        lbTy = startTy + (e.touches[0].clientY - startY);
+        applyLightboxTransform(true);
+      }
+    },
+    { passive: false }
+  );
+
+  stage.addEventListener("touchend", (e) => {
+    if (mode === "swipe" && e.changedTouches.length === 1) {
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (dy > 80 && Math.abs(dx) < 60) {
+        closeLightbox();
+      } else if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) && lbPhotos.length > 1) {
+        lbIndex += dx < 0 ? 1 : -1;
+        renderLightboxSlide();
+      }
+    }
+    if (e.touches.length === 0) {
+      if (lbScale <= 1.04) resetLightboxZoom();
+      mode = null;
+    }
+  });
+
+  // Слайдер «Было / Стало» (touch + mouse)
+  let draggingCmp = false;
+  const setCmpPos = (clientX) => {
+    const rect = cmpBox.getBoundingClientRect();
+    const pct = Math.max(2, Math.min(98, ((clientX - rect.left) / Math.max(1, rect.width)) * 100));
+    cmpBox.style.setProperty("--cmp", `${pct.toFixed(1)}%`);
+  };
+  cmpBox.addEventListener("pointerdown", (e) => {
+    draggingCmp = true;
+    cmpBox.setPointerCapture?.(e.pointerId);
+    setCmpPos(e.clientX);
+  });
+  cmpBox.addEventListener("pointermove", (e) => {
+    if (draggingCmp) setCmpPos(e.clientX);
+  });
+  cmpBox.addEventListener("pointerup", () => {
+    draggingCmp = false;
+  });
+
+  $("lbPrev").onclick = (e) => {
+    e.stopPropagation();
+    lbIndex--;
+    renderLightboxSlide();
+  };
+  $("lbNext").onclick = (e) => {
+    e.stopPropagation();
+    lbIndex++;
+    renderLightboxSlide();
+  };
+  $("lbCompareBtn").onclick = () => {
+    lbCompareMode = !lbCompareMode;
+    renderLightboxSlide();
+    if (lbCompareMode) syncComparePhotos();
+  };
+  $("lbCmpBeforeSel").onchange = syncComparePhotos;
+  $("lbCmpAfterSel").onchange = syncComparePhotos;
+}
+
+// --- Быстрые подсказки поиска и недавние запросы ---
+function saveRecentSearch(q) {
+  const val = String(q || "").trim();
+  if (!val || val.length < 2 || val.toLowerCase() === "/admin") return;
+  recentSearches = [val, ...recentSearches.filter((x) => x.toLowerCase() !== val.toLowerCase())].slice(0, 5);
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(recentSearches));
+  } catch {
+    // ignore
+  }
+}
+
+function renderSearchHints() {
+  const box = $("searchHints");
+  if (!box) return;
+  const quickTags = ["питьевой", "каптаж", "купель"];
+  const curQ = filterQuery.trim().replace(/^[#?*]+/, "").toLowerCase();
+
+  const tagChips = quickTags
+    .map(
+      (t) =>
+        `<button type="button" class="hint-chip${curQ === t ? " active" : ""}" data-hint-q="${t}">#${t}</button>`
+    )
+    .join("");
+  const pdkChip = `<button type="button" class="hint-chip pdk${onlyPdkViolations ? " active" : ""}" data-hint-pdk="1">&gt; ПДК</button>`;
+
+  const recentHtml = recentSearches.length
+    ? `<div class="hints-group">
+        <div class="hints-label">
+          <span>Недавние</span>
+          <button type="button" class="hints-clear" id="clearRecentBtn">Очистить</button>
+        </div>
+        <div class="hints-chips">
+          ${recentSearches.map((r) => `<button type="button" class="hint-chip" data-hint-q="${r.replace(/"/g, "&quot;")}">${r}</button>`).join("")}
+        </div>
+      </div>`
+    : "";
+
+  box.innerHTML = `
+    <div class="hints-group">
+      <div class="hints-label"><span>Быстрые фильтры</span></div>
+      <div class="hints-chips">${tagChips}${pdkChip}</div>
+    </div>
+    ${recentHtml}
+  `;
+
+  box.querySelectorAll("[data-hint-q]").forEach((btn) => {
+    btn.onmousedown = (e) => e.preventDefault();
+    btn.onclick = () => {
+      const q = btn.dataset.hintQ;
+      filterQuery = filterQuery.trim().toLowerCase() === q.toLowerCase() ? "" : q;
+      $("searchInput").value = filterQuery;
+      if (filterQuery) saveRecentSearch(filterQuery);
+      box.classList.add("hidden");
+      $("searchInput").blur();
+      refreshAllViews();
+    };
+  });
+
+  const pdkBtn = box.querySelector("[data-hint-pdk]");
+  if (pdkBtn) {
+    pdkBtn.onmousedown = (e) => e.preventDefault();
+    pdkBtn.onclick = () => {
+      onlyPdkViolations = !onlyPdkViolations;
+      box.classList.add("hidden");
+      $("searchInput").blur();
+      refreshAllViews();
+      showToast(onlyPdkViolations ? "Показаны родники с превышением ПДК" : "Фильтр > ПДК снят");
+    };
+  }
+
+  const clearBtn = $("clearRecentBtn");
+  if (clearBtn) {
+    clearBtn.onmousedown = (e) => e.preventDefault();
+    clearBtn.onclick = () => {
+      recentSearches = [];
+      localStorage.removeItem(RECENT_SEARCHES_KEY);
+      renderSearchHints();
+    };
+  }
+}
+
+// --- Экспорт карточки-постера (PNG 1080×1350) ---
+function drawRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+  const words = String(text || "").split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = "";
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      lines.push(line);
+      line = w;
+      if (lines.length === maxLines) {
+        lines[maxLines - 1] = `${lines[maxLines - 1].slice(0, -1)}…`;
+        return lines;
+      }
+    } else {
+      line = test;
+    }
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  return lines;
+}
+
+async function exportSpringPosterPng(sp) {
+  try {
+    showToast("Генерация постера PNG…");
+    const W = 1080;
+    const H = 1350;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    // Фон
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(0, 0, W, H);
+
+    // Верхняя область фото / градиента
+    const heroH = 520;
+    const grad = ctx.createLinearGradient(0, 0, W, heroH);
+    grad.addColorStop(0, "#0e7490");
+    grad.addColorStop(1, "#0f766e");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, heroH);
+
+    const photo = sp.photos?.[0];
+    const photoUrl = photo
+      ? (await getMediaUrl(`originals/${photo.file_name}`)) || (await getMediaUrl(`thumbs/${photo.file_name}`))
+      : null;
+
+    if (photoUrl) {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      await new Promise((res, rej) => {
+        img.onload = res;
+        img.onerror = rej;
+        img.src = photoUrl;
+      });
+      const ratio = Math.max(W / img.width, heroH / img.height);
+      const dw = img.width * ratio;
+      const dh = img.height * ratio;
+      ctx.drawImage(img, (W - dw) / 2, (heroH - dh) / 2, dw, dh);
+      const overlay = ctx.createLinearGradient(0, heroH - 180, 0, heroH);
+      overlay.addColorStop(0, "rgba(15,23,42,0)");
+      overlay.addColorStop(1, "rgba(15,23,42,0.68)");
+      ctx.fillStyle = overlay;
+      ctx.fillRect(0, heroH - 180, W, 180);
+    } else {
+      // Капля по центру
+      ctx.save();
+      ctx.translate(W / 2 - 48, heroH / 2 - 58);
+      ctx.scale(4.2, 4.2);
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      ctx.beginPath();
+      ctx.moveTo(12, 2.5);
+      ctx.bezierCurveTo(12, 2.5, 5, 10.2, 5, 14.8);
+      ctx.arc(12, 14.8, 7, Math.PI, 0, true);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Бейдж бренда справа сверху
+    ctx.fillStyle = "rgba(15, 23, 42, 0.56)";
+    drawRoundRect(ctx, W - 246, 36, 206, 48, 24);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 22px system-ui, -apple-system, sans-serif";
+    ctx.fillText("SpringAtlas", W - 208, 68);
+
+    // Статус слева снизу hero
+    if (sp.sanitary_state) {
+      const tone = getTone(sp.sanitary_state);
+      const pillBg = tone === "danger" ? "#dc2626" : tone === "warn" ? "#d97706" : "#059669";
+      ctx.font = "700 22px system-ui, -apple-system, sans-serif";
+      const tw = ctx.measureText(sp.sanitary_state).width;
+      ctx.fillStyle = pillBg;
+      drawRoundRect(ctx, 48, heroH - 76, tw + 44, 46, 23);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(sp.sanitary_state, 70, heroH - 46);
+    }
+
+    // Карточка содержимого
+    let y = heroH + 62;
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "800 48px system-ui, -apple-system, sans-serif";
+    const titleLines = wrapCanvasText(ctx, sp.name, W - 96, 2);
+    for (const line of titleLines) {
+      ctx.fillText(line, 48, y);
+      y += 58;
+    }
+
+    const loc = [sp.district, sp.nearest_settlement].filter(Boolean).join(" · ") || "Координаты родника";
+    ctx.fillStyle = "#0e7490";
+    ctx.font = "600 26px system-ui, -apple-system, sans-serif";
+    ctx.fillText(loc, 48, y + 4);
+    y += 46;
+
+    // Координаты и обустройство
+    ctx.fillStyle = "#e2e8f0";
+    drawRoundRect(ctx, 48, y, W - 96, 72, 16);
+    ctx.fill();
+    ctx.fillStyle = "#334155";
+    ctx.font = "700 24px ui-monospace, Consolas, monospace";
+    ctx.fillText(`WGS-84: ${sp.lat.toFixed(6)}, ${sp.lon.toFixed(6)}`, 74, y + 45);
+    if (sp.captage) {
+      ctx.font = "600 22px system-ui, -apple-system, sans-serif";
+      ctx.fillStyle = "#0f766e";
+      const capTxt = `Обустройство: ${sp.captage}`;
+      const cw = ctx.measureText(capTxt).width;
+      ctx.fillText(capTxt, W - 74 - cw, y + 44);
+    }
+    y += 106;
+
+    // Описание
+    if (sp.description) {
+      ctx.fillStyle = "#334155";
+      ctx.font = "400 25px system-ui, -apple-system, sans-serif";
+      const descLines = wrapCanvasText(ctx, sp.description, W - 96, 3);
+      for (const line of descLines) {
+        ctx.fillText(line, 48, y);
+        y += 36;
+      }
+      y += 22;
+    }
+
+    // Ключевые замеры (до 4 карточек в 2 колонки)
+    const meas = (sp.measurements || []).slice(0, 4);
+    if (meas.length > 0) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "700 20px system-ui, -apple-system, sans-serif";
+      ctx.fillText("ГИДРОЛОГИЧЕСКИЕ ЗАМЕРЫ", 48, y);
+      y += 22;
+      const cardW = (W - 96 - 20) / 2;
+      const cardH = 104;
+      meas.forEach((m, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const cx = 48 + col * (cardW + 20);
+        const cy = y + row * (cardH + 16);
+        const bad = isPdkViolation(m);
+        ctx.fillStyle = bad ? "#fef2f2" : "#ffffff";
+        drawRoundRect(ctx, cx, cy, cardW, cardH, 16);
+        ctx.fill();
+        ctx.strokeStyle = bad ? "#fca5a5" : "#cbd5e1";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = "#64748b";
+        ctx.font = "600 20px system-ui, -apple-system, sans-serif";
+        ctx.fillText(PARAM_LABELS[m.parameter] || m.parameter, cx + 22, cy + 36);
+
+        ctx.fillStyle = bad ? "#dc2626" : "#0f172a";
+        ctx.font = "800 32px system-ui, -apple-system, sans-serif";
+        ctx.fillText(`${m.value} ${m.unit}${bad ? " (> ПДК)" : ""}`, cx + 22, cy + 78);
+      });
+    }
+
+    // Подвал
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(48, H - 84);
+    ctx.lineTo(W - 48, H - 84);
+    ctx.stroke();
+
+    ctx.fillStyle = "#64748b";
+    ctx.font = "500 21px system-ui, -apple-system, sans-serif";
+    ctx.fillText(`SpringAtlas · Каталог родников`, 48, H - 40);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const dw = ctx.measureText(dateStr).width;
+    ctx.fillText(dateStr, W - 48 - dw, H - 40);
+
+    const blob = await new Promise((res, rej) =>
+      canvas.toBlob((b) => (b ? res(b) : rej(new Error("PNG error"))), "image/png")
+    );
+    const safeName = (sp.name || "spring").replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 40);
+    const fileName = `SpringAtlas-${safeName}.png`;
+
+    if (window.AndroidBridge && typeof window.AndroidBridge.shareFile === "function") {
+      const arr = new Uint8Array(await blob.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < arr.length; i += 8192) {
+        bin += String.fromCharCode(...arr.subarray(i, i + 8192));
+      }
+      window.AndroidBridge.shareFile(fileName, btoa(bin), "image/png");
+      return;
+    }
+
+    const file = new File([blob], fileName, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ title: sp.name, files: [file] });
+        return;
+      } catch {
+        // fallback download
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(`Постер сохранён: ${fileName}`);
+  } catch (err) {
+    showToast(`Ошибка создания постера: ${err.message}`);
+  }
+}
+
+// --- Онбординг при первом запуске (3 свайп-карточки) ---
+let onbIndex = 0;
+function setOnboardingSlide(idx) {
+  onbIndex = Math.max(0, Math.min(2, idx));
+  $("onbTrack").style.transform = `translateX(-${onbIndex * 100}%)`;
+  document.querySelectorAll(".onb-dot").forEach((d, i) => d.classList.toggle("active", i === onbIndex));
+  $("onbNextBtn").textContent = onbIndex === 2 ? "Начать работу" : "Далее";
+}
+
+function openOnboarding() {
+  setOnboardingSlide(0);
+  $("onboardingModal").classList.remove("hidden");
+}
+
+function closeOnboarding() {
+  $("onboardingModal").classList.add("hidden");
+  try {
+    localStorage.setItem(ONBOARDING_DONE_KEY, "1");
+  } catch {
+    // ignore
+  }
+}
+
+function setupOnboarding() {
+  $("onbSkipBtn").onclick = closeOnboarding;
+  $("onbNextBtn").onclick = () => {
+    if (onbIndex < 2) setOnboardingSlide(onbIndex + 1);
+    else closeOnboarding();
+  };
+  document.querySelectorAll(".onb-dot").forEach((dot) => {
+    dot.onclick = () => setOnboardingSlide(Number(dot.dataset.slide) || 0);
+  });
+
+  const vp = $("onbViewport");
+  let sx = 0;
+  vp.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length === 1) sx = e.touches[0].clientX;
+    },
+    { passive: true }
+  );
+  vp.addEventListener("touchend", (e) => {
+    const dx = (e.changedTouches[0]?.clientX ?? sx) - sx;
+    if (Math.abs(dx) > 40) {
+      setOnboardingSlide(onbIndex + (dx < 0 ? 1 : -1));
+    }
+  });
+
+  if (!localStorage.getItem(ONBOARDING_DONE_KEY)) {
+    openOnboarding();
+  }
+}
+
+// --- Умная системная кнопка «Назад» (Android + Esc) ---
+function handleAndroidBack() {
+  if (!$("onboardingModal").classList.contains("hidden")) {
+    closeOnboarding();
+    return "handled";
+  }
+  if (!$("lightbox").classList.contains("hidden")) {
+    closeLightbox();
+    return "handled";
+  }
+  if (!$("adminModal").classList.contains("hidden")) {
+    $("adminModal").classList.add("hidden");
+    return "handled";
+  }
+  if (pickingOnMap) {
+    pickingOnMap = false;
+    $("pickBanner").classList.add("hidden");
+    openAddView();
+    return "handled";
+  }
+  if (rulerActive) {
+    $("rulerBtn").click();
+    return "handled";
+  }
+  if (selectedId) {
+    if (!isWideScreen() && sheetState === "expanded") {
+      setSheetState("half");
+    } else {
+      closePassport();
+    }
+    return "handled";
+  }
+  if (!$("addView").classList.contains("hidden") || !$("menuView").classList.contains("hidden")) {
+    closeDrawers();
+    return "handled";
+  }
+  if (!isWideScreen() && activeTab !== "map") {
+    switchTab("map");
+    return "handled";
+  }
+  return "exit";
+}
+window.handleAndroidBack = handleAndroidBack;
+
+// --- Жесты (3 состояния шторки с инерцией + свайпы) ---
 function setupGestures() {
   const sheet = $("passportSheet");
   const scroll = $("passportContent");
   const handle = sheet.querySelector(".sheet-handle");
 
   handle?.addEventListener("click", () => {
-    if (!isWideScreen()) {
-      sheet.classList.toggle("expanded");
-    }
+    if (isWideScreen()) return;
+    if (sheetState === "mini") setSheetState("half");
+    else if (sheetState === "half") setSheetState("expanded");
+    else setSheetState("mini");
   });
 
   let startY = 0;
+  let startTime = 0;
   let startHeight = 0;
   let deltaY = 0;
   let dragging = false;
@@ -1159,8 +2062,8 @@ function setupGestures() {
   scroll.addEventListener(
     "scroll",
     () => {
-      if (!isWideScreen() && scroll.scrollTop > 12 && !sheet.classList.contains("expanded")) {
-        sheet.classList.add("expanded");
+      if (!isWideScreen() && scroll.scrollTop > 12 && sheetState !== "expanded") {
+        setSheetState("expanded");
       }
     },
     { passive: true }
@@ -1170,9 +2073,10 @@ function setupGestures() {
     "touchstart",
     (e) => {
       if (isWideScreen() || e.touches.length !== 1) return;
-      const inHandleOrHero = Boolean(e.target.closest(".sheet-handle, .hero"));
-      if (!inHandleOrHero && scroll.scrollTop > 2) return;
+      const inHandleOrHero = Boolean(e.target.closest(".sheet-handle, .hero, .sheet-title"));
+      if (sheetState !== "mini" && !inHandleOrHero && scroll.scrollTop > 2) return;
       startY = e.touches[0].clientY;
+      startTime = performance.now();
       startHeight = sheet.getBoundingClientRect().height;
       deltaY = 0;
       dragging = true;
@@ -1186,15 +2090,16 @@ function setupGestures() {
     (e) => {
       if (!dragging) return;
       deltaY = e.touches[0].clientY - startY;
-      if (deltaY > 0) {
-        // Тянем вниз — плавно опускаем шторку
+      if (deltaY > 0 && sheetState === "mini") {
+        // Из mini тянем вниз — опускаем шторку к закрытию
         sheet.style.maxHeight = "";
         sheet.style.transform = `translateY(${deltaY}px)`;
       } else {
-        // Тянем вверх — плавно увеличиваем высоту, нижний край приклеен (никакого разрыва!)
+        // Плавно меняем высоту — нижний край всегда приклеен к навигации (без разрыва!)
         sheet.style.transform = "";
         const maxPx = Math.round(window.innerHeight * 0.86);
-        const nextH = Math.min(maxPx, Math.round(startHeight - deltaY));
+        const minPx = 110;
+        const nextH = Math.max(minPx, Math.min(maxPx, Math.round(startHeight - deltaY)));
         sheet.style.maxHeight = `${nextH}px`;
       }
     },
@@ -1207,30 +2112,29 @@ function setupGestures() {
     sheet.classList.remove("dragging");
     sheet.style.transform = "";
     sheet.style.maxHeight = "";
-    if (deltaY > 80) {
-      if (sheet.classList.contains("expanded")) {
-        sheet.classList.remove("expanded");
-      } else {
-        closePassport();
-      }
-    } else if (deltaY < -40) {
-      sheet.classList.add("expanded");
-    }
-  });
 
-  // Свайп вниз в лайтбоксе закрывает фото
-  const lb = $("lightbox");
-  let lbStartY = 0;
-  lb.addEventListener(
-    "touchstart",
-    (e) => {
-      if (e.touches.length === 1) lbStartY = e.touches[0].clientY;
-    },
-    { passive: true }
-  );
-  lb.addEventListener("touchend", (e) => {
-    const dy = (e.changedTouches[0]?.clientY ?? lbStartY) - lbStartY;
-    if (dy > 75) lb.classList.add("hidden");
+    const elapsed = Math.max(1, performance.now() - startTime);
+    const velocity = deltaY / elapsed; // px/ms (> 0 вниз, < 0 вверх)
+
+    // Свайп вверх (или быстрый рывок вверх)
+    if (deltaY < -40 || velocity < -0.35) {
+      if (sheetState === "mini") setSheetState("half");
+      else setSheetState("expanded");
+      return;
+    }
+
+    // Очень длинный/резкий свайп вниз из half сразу закрывает
+    if (sheetState === "half" && (deltaY > 180 || velocity > 0.95)) {
+      closePassport();
+      return;
+    }
+
+    // Обычный свайп вниз (или быстрый рывок вниз) — на ступень ниже
+    if (deltaY > 55 || velocity > 0.35) {
+      if (sheetState === "expanded") setSheetState("half");
+      else if (sheetState === "half") setSheetState("mini");
+      else closePassport();
+    }
   });
 
   // Свайп вниз за шапку экранов (Список / Добавить / Меню) возвращает на карту
@@ -1266,6 +2170,22 @@ function isNewerSemver(latest, current) {
   }
   return false;
 }
+
+// Коллбэки нативного Android-загрузчика .sapx (без CORS)
+window.onAndroidSapxDownloaded = async (fileName, base64, sig) => {
+  try {
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    await handleImportSapx(new File([bytes], fileName, { type: "application/zip" }));
+    if (sig) localStorage.setItem(LAST_SAPX_SIG_KEY, sig);
+  } catch (err) {
+    showToast(`Ошибка обработки .sapx: ${err.message}`);
+  }
+};
+window.onAndroidSapxError = (msg) => {
+  showToast(`Ошибка загрузки .sapx: ${msg}`);
+};
 
 async function checkUpdatesOnStartup(manual = false) {
   if (!navigator.onLine) {
@@ -1304,6 +2224,11 @@ async function checkUpdatesOnStartup(manual = false) {
         actionBtn.textContent = "Обновить";
         actionBtn.onclick = async () => {
           banner.classList.add("hidden");
+          if (window.AndroidBridge && typeof window.AndroidBridge.downloadSapx === "function") {
+            showToast(`Скачивание ${sapx.name}…`);
+            window.AndroidBridge.downloadSapx(sapx.browser_download_url, sapx.name, sapxSig);
+            return;
+          }
           try {
             showToast(`Загрузка ${sapx.name}…`);
             const r = await fetch(sapx.browser_download_url);
@@ -1349,6 +2274,19 @@ async function init() {
   window.addEventListener("online", updateNetBadge);
   window.addEventListener("offline", updateNetBadge);
   window.addEventListener("resize", syncResponsiveLayout);
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      handleAndroidBack();
+    } else if (!$("lightbox").classList.contains("hidden") && !lbCompareMode && lbPhotos.length > 1) {
+      if (e.key === "ArrowLeft") {
+        lbIndex--;
+        renderLightboxSlide();
+      } else if (e.key === "ArrowRight") {
+        lbIndex++;
+        renderLightboxSlide();
+      }
+    }
+  });
 
   db = await openDb();
   allSprings = await ensureSeedCatalog();
@@ -1356,8 +2294,15 @@ async function init() {
   applyAdminUi();
   initMap();
   setupGestures();
+  setupLightboxGestures();
+  setupOnboarding();
   syncResponsiveLayout();
   checkUpdatesOnStartup(false);
+
+  $("showOnboardingBtn").onclick = () => {
+    closeDrawers();
+    openOnboarding();
+  };
 
   $("updateBannerClose").onclick = () => $("updateBanner").classList.add("hidden");
   $("checkUpdatesBtn").onclick = () => checkUpdatesOnStartup(true);
@@ -1390,15 +2335,72 @@ async function init() {
     if (hidden) renderAnalytics();
   };
 
-  $("desktopAddBtn").onclick = openAddView;
+  $("desktopAddBtn").onclick = () => openAddView(true);
 
   document.querySelectorAll("[data-close-drawer]").forEach((btn) => {
     btn.onclick = closeDrawers;
   });
 
+  const openAdminLoginModal = () => {
+    if (isAdmin) {
+      showToast("Вы уже в режиме администратора");
+      return;
+    }
+    $("adminPwdInput").value = "";
+    $("adminLoginErr").classList.add("hidden");
+    $("adminModal").classList.remove("hidden");
+    setTimeout(() => $("adminPwdInput").focus(), 50);
+  };
+
+  // Скрытый вход #1: ввод /admin в строке поиска
+  const checkSecretSearch = (rawVal) => {
+    if (String(rawVal || "").trim().toLowerCase() === "/admin") {
+      filterQuery = "";
+      $("searchInput").value = "";
+      $("searchHints").classList.add("hidden");
+      $("searchInput").blur();
+      refreshAllViews();
+      openAdminLoginModal();
+      return true;
+    }
+    return false;
+  };
+
+  $("searchInput").onfocus = () => {
+    renderSearchHints();
+    $("searchHints").classList.remove("hidden");
+  };
+  $("searchInput").onblur = () => {
+    setTimeout(() => $("searchHints").classList.add("hidden"), 160);
+  };
+  $("searchInput").onkeydown = (e) => {
+    if (e.key === "Enter") {
+      if (checkSecretSearch($("searchInput").value)) return;
+      saveRecentSearch($("searchInput").value);
+      $("searchHints").classList.add("hidden");
+      $("searchInput").blur();
+    }
+  };
   $("searchInput").oninput = (e) => {
+    if (checkSecretSearch(e.target.value)) return;
     filterQuery = e.target.value;
     refreshAllViews();
+  };
+
+  // Скрытый вход #2: 5 быстрых нажатий по строке версии в «Меню»
+  let verTapCount = 0;
+  let verTapTimer = null;
+  $("aboutVersionFoot").onclick = () => {
+    verTapCount++;
+    clearTimeout(verTapTimer);
+    verTapTimer = setTimeout(() => {
+      verTapCount = 0;
+    }, 2500);
+    if (verTapCount >= 5) {
+      verTapCount = 0;
+      clearTimeout(verTapTimer);
+      openAdminLoginModal();
+    }
   };
 
   $("clearFiltersBtn").onclick = () => {
@@ -1406,10 +2408,21 @@ async function init() {
     filterDistrict = "";
     filterSanitary = "";
     filterCaptage = "";
+    onlyFavorites = false;
+    onlyPdkViolations = false;
+    $("favFilterBtn").classList.remove("active");
+    $("favFilterBtn").setAttribute("aria-pressed", "false");
     $("searchInput").value = "";
     $("fFilterDistrict").value = "";
     $("fFilterSanitary").value = "";
     $("fFilterCaptage").value = "";
+    refreshAllViews();
+  };
+
+  $("favFilterBtn").onclick = () => {
+    onlyFavorites = !onlyFavorites;
+    $("favFilterBtn").classList.toggle("active", onlyFavorites);
+    $("favFilterBtn").setAttribute("aria-pressed", String(onlyFavorites));
     refreshAllViews();
   };
 
@@ -1431,8 +2444,24 @@ async function init() {
   };
 
   document.querySelectorAll(".bottom-nav button").forEach((btn) => {
-    btn.onclick = () => switchTab(btn.dataset.tab);
+    btn.onclick = () => {
+      if (btn.dataset.tab === "add" && editingSpringId) {
+        editingSpringId = null;
+        $("addForm").reset();
+        draftPhotos = [];
+        draftMeasurements = [];
+        renderDraftPhotos();
+        renderDraftMeasurements();
+        $("addViewTitle").textContent = "Новый родник";
+        $("addSubmitBtn").textContent = "Сохранить родник";
+      }
+      switchTab(btn.dataset.tab);
+    };
   });
+
+  $("compassBtn").onclick = () => {
+    map?.easeTo({ bearing: 0, pitch: 0, duration: 350 });
+  };
 
   $("fitAllBtn").onclick = fitAllSprings;
   $("gpsLocateBtn").onclick = () => {
@@ -1448,6 +2477,11 @@ async function init() {
           userMarker.setLngLat([userCoords.lon, userCoords.lat]);
         }
         map.flyTo({ center: [userCoords.lon, userCoords.lat], zoom: 13.5 });
+        refreshAllViews();
+        if (selectedId) {
+          const cur = allSprings.find((x) => x.id === selectedId);
+          if (cur) renderPassportContent(cur);
+        }
         showToast(`Вы здесь (±${Math.round(pos.coords.accuracy)} м)`);
       },
       (err) => showToast(`Ошибка GPS: ${err.message}`),
@@ -1483,12 +2517,6 @@ async function init() {
   };
 
   // Админ-вход и выход
-  $("openAdminLoginBtn").onclick = () => {
-    $("adminPwdInput").value = "";
-    $("adminLoginErr").classList.add("hidden");
-    $("adminModal").classList.remove("hidden");
-    setTimeout(() => $("adminPwdInput").focus(), 50);
-  };
   const closeAdminModal = () => $("adminModal").classList.add("hidden");
   $("closeAdminModalBtn").onclick = closeAdminModal;
   $("cancelAdminBtn").onclick = closeAdminModal;
@@ -1573,7 +2601,56 @@ async function init() {
     renderDraftMeasurements();
   };
 
+  $("quickPhotoInput").onchange = async (e) => {
+    if (!isAdmin || !selectedId) return;
+    const sp = allSprings.find((x) => x.id === selectedId);
+    if (!sp) return;
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
+    const now = new Date().toISOString();
+    const addedMeta = [];
+    for (const f of files) {
+      try {
+        const p = await processPhotoFile(f);
+        await idbPut(STORE_MEDIA, { key: `originals/${p.file_name}`, bytes: p.origBytes });
+        await idbPut(STORE_MEDIA, { key: `thumbs/${p.file_name}`, bytes: p.thumb256 });
+        await idbPut(STORE_MEDIA, { key: `thumbs/${p.sha256}_512.jpg`, bytes: p.thumb512 });
+        addedMeta.push({
+          id: p.id,
+          spring_id: sp.id,
+          file_name: p.file_name,
+          width: p.width,
+          height: p.height,
+          caption: p.caption,
+          taken_at: p.taken_at,
+          sort_order: (sp.photos?.length || 0) + addedMeta.length,
+          sha256: p.sha256,
+          created_at: now,
+        });
+      } catch (err) {
+        showToast(`Ошибка фото: ${err.message}`);
+      }
+    }
+    if (!addedMeta.length) return;
+    const updatedSp = {
+      ...sp,
+      photos: [...(sp.photos || []), ...addedMeta],
+      updated_at: now,
+      revision: (sp.revision || 1) + 1,
+    };
+    await idbPut(STORE_SPRINGS, updatedSp);
+    allSprings = await idbGetAll(STORE_SPRINGS);
+    refreshAllViews();
+    await renderPassportContent(updatedSp);
+    showToast(`Добавлено фото: ${addedMeta.length} (rev. ${updatedSp.revision})`);
+  };
+
   $("resetAddBtn").onclick = () => {
+    editingSpringId = null;
+    $("addViewTitle").textContent = "Новый родник";
+    $("addSubmitBtn").textContent = "Сохранить родник";
+    $("aGpsStatus").textContent = "Координаты WGS-84";
     $("addForm").reset();
     draftPhotos = [];
     draftMeasurements = [];
@@ -1588,69 +2665,91 @@ async function init() {
     const lon = Number($("aLon").value);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return showToast("Укажите координаты");
 
-    const id = uuidv4();
+    const isEdit = Boolean(editingSpringId);
+    const orig = isEdit ? allSprings.find((x) => x.id === editingSpringId) : null;
+    const id = orig ? orig.id : uuidv4();
     const now = new Date().toISOString();
     const photosMeta = [];
     for (let i = 0; i < draftPhotos.length; i++) {
       const p = draftPhotos[i];
-      await idbPut(STORE_MEDIA, { key: `originals/${p.file_name}`, bytes: p.origBytes });
-      await idbPut(STORE_MEDIA, { key: `thumbs/${p.file_name}`, bytes: p.thumb256 });
-      await idbPut(STORE_MEDIA, { key: `thumbs/${p.sha256}_512.jpg`, bytes: p.thumb512 });
+      if (!p.isExisting) {
+        await idbPut(STORE_MEDIA, { key: `originals/${p.file_name}`, bytes: p.origBytes });
+        await idbPut(STORE_MEDIA, { key: `thumbs/${p.file_name}`, bytes: p.thumb256 });
+        await idbPut(STORE_MEDIA, { key: `thumbs/${p.sha256}_512.jpg`, bytes: p.thumb512 });
+      }
       photosMeta.push({
         id: p.id,
         spring_id: id,
         file_name: p.file_name,
         width: p.width,
         height: p.height,
-        caption: p.caption,
-        taken_at: p.taken_at,
+        caption: p.caption || "",
+        taken_at: p.taken_at || now.slice(0, 10),
         sort_order: i,
         sha256: p.sha256,
-        created_at: now,
+        created_at: p.created_at || now,
       });
     }
 
     const measMeta = draftMeasurements.map((m) => ({
       ...m,
       spring_id: id,
-      method: "полевой замер (Mobile)",
-      author: "mobile",
-      created_at: now,
+      method: m.method || "полевой замер (Mobile)",
+      author: m.author || "mobile",
+      created_at: m.created_at || now,
     }));
 
-    const sp = {
-      id,
-      name: $("aName").value.trim(),
-      alt_names: "",
-      lat,
-      lon,
-      district: $("aDistrict").value.trim(),
-      nearest_settlement: $("aSettlement").value.trim(),
-      spring_type: "",
-      description: $("aDescription").value.trim(),
-      captage: $("aCaptage").value,
-      sanitary_state: $("aSanitary").value,
-      usage: "питьевое",
-      seasonality: "постоянный",
-      threats: "",
-      source: "Полевой сбор (SpringAtlas Mobile)",
-      survey_date: now.slice(0, 10),
-      tags: $("aTags").value.trim(),
-      created_at: now,
-      updated_at: now,
-      revision: 1,
-      deleted_at: null,
-      photos: photosMeta,
-      measurements: measMeta,
-    };
+    const sp = orig
+      ? {
+          ...orig,
+          name: $("aName").value.trim(),
+          lat,
+          lon,
+          district: $("aDistrict").value.trim(),
+          nearest_settlement: $("aSettlement").value.trim(),
+          description: $("aDescription").value.trim(),
+          captage: $("aCaptage").value,
+          sanitary_state: $("aSanitary").value,
+          tags: $("aTags").value.trim(),
+          updated_at: now,
+          revision: (orig.revision || 1) + 1,
+          photos: photosMeta,
+          measurements: measMeta,
+        }
+      : {
+          id,
+          name: $("aName").value.trim(),
+          alt_names: "",
+          lat,
+          lon,
+          district: $("aDistrict").value.trim(),
+          nearest_settlement: $("aSettlement").value.trim(),
+          spring_type: "",
+          description: $("aDescription").value.trim(),
+          captage: $("aCaptage").value,
+          sanitary_state: $("aSanitary").value,
+          usage: "питьевое",
+          seasonality: "постоянный",
+          threats: "",
+          source: "Полевой сбор (SpringAtlas Mobile)",
+          survey_date: now.slice(0, 10),
+          tags: $("aTags").value.trim(),
+          created_at: now,
+          updated_at: now,
+          revision: 1,
+          deleted_at: null,
+          photos: photosMeta,
+          measurements: measMeta,
+        };
 
     await idbPut(STORE_SPRINGS, sp);
     allSprings = await idbGetAll(STORE_SPRINGS);
     refreshDistrictOptions();
+    refreshAllViews();
     $("resetAddBtn").click();
     closeDrawers();
     openPassport(id);
-    showToast(`Родник «${sp.name}» добавлен`);
+    showToast(isEdit ? `Изменения сохранены (rev. ${sp.revision})` : `Родник «${sp.name}» добавлен`);
   };
 
   // Меню: импорт/экспорт
@@ -1676,9 +2775,9 @@ async function init() {
     showToast("База сброшена к стартовой");
   };
 
-  $("lbClose").onclick = () => $("lightbox").classList.add("hidden");
+  $("lbClose").onclick = closeLightbox;
   $("lightbox").onclick = (e) => {
-    if (e.target === $("lightbox")) $("lightbox").classList.add("hidden");
+    if (e.target === $("lightbox") || e.target === $("lbStage")) closeLightbox();
   };
 }
 

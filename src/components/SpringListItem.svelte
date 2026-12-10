@@ -20,6 +20,7 @@
   let imgBroken = $state(false);
   let thumbUrl = $derived(springsStore.resolvePhotoUrl(spring.cover_photo_file, true));
   let tone = $derived(getSanitaryTone(spring.sanitary_state));
+  let isFav = $derived(springsStore.isFavorite(spring.id));
 
   $effect(() => {
     void thumbUrl;
@@ -52,7 +53,14 @@
 
   <div class="info">
     <div class="title-row">
-      <span class="name">{spring.name}</span>
+      <span class="name">
+        {#if isFav}
+          <svg class="fav-star" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+          </svg>
+        {/if}
+        {spring.name}
+      </span>
       {#if distanceKm !== null}
         <span class="dist-pill">{formatDist(distanceKm)}</span>
       {/if}
@@ -168,10 +176,18 @@
     font-weight: 600;
     font-size: 13.5px;
     color: var(--text);
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .fav-star {
+    color: #f59e0b;
+    flex-shrink: 0;
   }
 
   .dist-pill {

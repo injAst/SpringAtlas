@@ -33,6 +33,19 @@ export function getSanitaryTone(state: string): SanitaryTone {
   return "neutral";
 }
 
+const FAVORITES_STORAGE_KEY = "springatlas.favorites";
+
+function loadSavedFavorites(): string[] {
+  try {
+    const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 class SpringsStore {
   springs = $state<SpringDto[]>([]);
   allDistricts = $state<string[]>([]);
@@ -44,6 +57,8 @@ class SpringsStore {
   captage = $state("");
   sanitaryState = $state("");
   onlyWithMeasurements = $state(false);
+  onlyFavorites = $state(false);
+  favoriteIds = $state<string[]>(typeof localStorage !== "undefined" ? loadSavedFavorites() : []);
   sortBy = $state<SortMode>("name");
   mapCenter = $state<{ lat: number; lon: number }>({ lat: 55.42, lon: 55.54 });
 
@@ -64,8 +79,28 @@ class SpringsStore {
         this.district ||
         this.captage ||
         this.sanitaryState ||
-        this.onlyWithMeasurements
+        this.onlyWithMeasurements ||
+        this.onlyFavorites
     );
+  }
+
+  isFavorite(id: string): boolean {
+    return this.favoriteIds.includes(id);
+  }
+
+  toggleFavorite(id: string): boolean {
+    const exists = this.favoriteIds.includes(id);
+    if (exists) {
+      this.favoriteIds = this.favoriteIds.filter((x) => x !== id);
+    } else {
+      this.favoriteIds = [...this.favoriteIds, id];
+    }
+    try {
+      localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(this.favoriteIds));
+    } catch {
+      // ignore storage errors
+    }
+    return !exists;
   }
 
   distanceKmTo(spring: SpringDto): number {
@@ -73,7 +108,9 @@ class SpringsStore {
   }
 
   get sortedSprings(): SpringDto[] {
-    const arr = [...this.springs];
+    const arr = this.onlyFavorites
+      ? this.springs.filter((s) => this.favoriteIds.includes(s.id))
+      : [...this.springs];
     if (this.sortBy === "nearest") {
       arr.sort((a, b) => this.distanceKmTo(a) - this.distanceKmTo(b));
     } else if (this.sortBy === "date") {
@@ -153,6 +190,7 @@ class SpringsStore {
     this.captage = "";
     this.sanitaryState = "";
     this.onlyWithMeasurements = false;
+    this.onlyFavorites = false;
     await this.applyFilters();
   }
 

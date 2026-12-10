@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { adminStore } from "../stores/admin.svelte";
   import type { SpringDto } from "../stores/api";
   import { springsStore } from "../stores/springs.svelte";
+  import { uiStore } from "../stores/ui.svelte";
   import EmptyState from "./EmptyState.svelte";
   import Skeleton from "./Skeleton.svelte";
   import SpringListItem from "./SpringListItem.svelte";
@@ -11,6 +13,21 @@
 
   let { onSelectSpring }: Props = $props();
   let filtersExpanded = $state(false);
+
+  function handleSearchInput(el: HTMLInputElement) {
+    if (el.value.trim().toLowerCase() === "/admin") {
+      el.value = "";
+      el.blur();
+      springsStore.setQueryDebounced("");
+      if (adminStore.authenticated) {
+        uiStore.pushToast("Вы уже в режиме редактирования", "info");
+      } else {
+        adminStore.openLoginModal();
+      }
+      return;
+    }
+    springsStore.setQueryDebounced(el.value);
+  }
 </script>
 
 <aside class="sidebar" aria-label="Каталог и фильтры родников">
@@ -24,7 +41,7 @@
         type="search"
         placeholder="Поиск по названию, тегам, селу…"
         value={springsStore.query}
-        oninput={(e) => springsStore.setQueryDebounced((e.currentTarget as HTMLInputElement).value)}
+        oninput={(e) => handleSearchInput(e.currentTarget as HTMLInputElement)}
       />
       {#if springsStore.query}
         <button
@@ -51,6 +68,26 @@
         <span>Фильтры</span>
       </button>
 
+      <button
+        type="button"
+        class="fav-filter-btn"
+        class:active={springsStore.onlyFavorites}
+        title={springsStore.onlyFavorites ? "Показать все родники" : "Показать только избранные"}
+        aria-label="Только избранные"
+        onclick={() => (springsStore.onlyFavorites = !springsStore.onlyFavorites)}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill={springsStore.onlyFavorites ? "currentColor" : "none"}
+          stroke="currentColor"
+          stroke-width="2"
+        >
+          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+        </svg>
+      </button>
+
       <select
         class="sort-select"
         aria-label="Сортировка списка"
@@ -63,7 +100,7 @@
       </select>
 
       <span class="count-label">
-        <strong>{springsStore.springs.length}</strong>
+        <strong>{springsStore.sortedSprings.length}</strong>
       </span>
 
       {#if springsStore.hasActiveFilters}
@@ -138,10 +175,12 @@
         actionLabel="Повторить"
         onAction={() => springsStore.loadSprings()}
       />
-    {:else if springsStore.springs.length === 0}
+    {:else if springsStore.sortedSprings.length === 0}
       <EmptyState
-        title="Родники не найдены"
-        description="Попробуйте изменить поисковый запрос или сбросить фильтры."
+        title={springsStore.onlyFavorites ? "В избранном пока пусто" : "Родники не найдены"}
+        description={springsStore.onlyFavorites
+          ? "Нажмите на звёздочку в паспорте родника, чтобы добавить его в избранное."
+          : "Попробуйте изменить поисковый запрос или сбросить фильтры."}
         actionLabel={springsStore.hasActiveFilters ? "Сбросить фильтры" : ""}
         onAction={() => springsStore.resetFilters()}
       />
@@ -251,6 +290,32 @@
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  .fav-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 29px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-solid);
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .fav-filter-btn:hover {
+    color: #f59e0b;
+    border-color: rgba(245, 158, 11, 0.5);
+  }
+
+  .fav-filter-btn.active {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.55);
+    color: #f59e0b;
   }
 
   .count-label {

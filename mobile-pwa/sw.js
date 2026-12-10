@@ -1,4 +1,4 @@
-const CACHE_NAME = "springatlas-mobile-v2.4";
+const CACHE_NAME = "springatlas-mobile-v2.12";
 const TILE_CACHE = "springatlas-tiles-v1";
 const ASSETS = [
   "./",

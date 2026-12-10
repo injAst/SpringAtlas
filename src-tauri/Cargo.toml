@@ -1,6 +1,6 @@
 [package]
 name = "spring-atlas"
-version = "2.0.2"
+version = "2.1.0"
 description = "SpringAtlas — offline-first каталог родников на карте"
 authors = ["injAst"]
 edition = "2024"

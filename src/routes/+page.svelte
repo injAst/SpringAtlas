@@ -54,6 +54,22 @@
   let offlineStyle = $state<StyleSpecification | null>(null);
   let activeOfflineFile = $state<string | null>(null);
   let stats = $state<AppStatsDto | null>(null);
+  let brandTapCount = 0;
+  let brandTapTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function handleBrandTap() {
+    if (adminStore.authenticated) return;
+    brandTapCount++;
+    if (brandTapTimer) clearTimeout(brandTapTimer);
+    brandTapTimer = setTimeout(() => {
+      brandTapCount = 0;
+    }, 2500);
+    if (brandTapCount >= 5) {
+      brandTapCount = 0;
+      if (brandTapTimer) clearTimeout(brandTapTimer);
+      adminStore.openLoginModal();
+    }
+  }
 
   async function handleActivateOfflineMap(map: OfflineMapDto, assetUrl: string) {
     try {
@@ -92,11 +108,11 @@
   }
 
   function handleFitAll() {
-    if (springsStore.springs.length === 0) {
+    if (springsStore.sortedSprings.length === 0) {
       uiStore.pushToast("Нет родников для отображения на карте", "info");
       return;
     }
-    springMap?.fitAllSprings(springsStore.springs);
+    springMap?.fitAllSprings(springsStore.sortedSprings);
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -182,7 +198,7 @@
 <div class="app-shell">
   <SpringMap
     bind:this={springMap}
-    springs={springsStore.springs}
+    springs={springsStore.sortedSprings}
     selectedId={springsStore.selectedId}
     basemap={activeBasemap}
     {offlineStyle}
@@ -209,7 +225,9 @@
         </svg>
       </button>
 
-      <div class="brand">
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="brand" onclick={handleBrandTap}>
         <span class="brand-logo" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
             <path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5z" />
@@ -320,10 +338,6 @@
       {#if adminStore.authenticated}
         <button type="button" class="add-spring-btn" onclick={() => adminStore.startCreateFlow()}>
           + Родник
-        </button>
-      {:else}
-        <button type="button" class="admin-btn" onclick={() => adminStore.openLoginModal()}>
-          Войти
         </button>
       {/if}
 

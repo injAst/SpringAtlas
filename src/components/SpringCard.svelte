@@ -3,6 +3,7 @@
   import { adminStore } from "../stores/admin.svelte";
   import { addMeasurement, deleteMeasurement, deleteSpring } from "../stores/api";
   import { checkPdk } from "../stores/pdk";
+  import { exportDesktopSpringPosterPng } from "../stores/poster";
   import { getSanitaryTone, springsStore } from "../stores/springs.svelte";
   import { uiStore } from "../stores/ui.svelte";
   import MeasurementChart from "./MeasurementChart.svelte";
@@ -175,6 +176,17 @@
     uiStore.pushToast(`Поиск по тегу #${tag}`, "info");
   }
 
+  async function exportPoster() {
+    if (!spring) return;
+    try {
+      const origUrl = springsStore.resolvePhotoUrl(spring.cover_photo_file, false) || coverUrl;
+      const fileName = await exportDesktopSpringPosterPng(spring, measurements, origUrl);
+      uiStore.pushToast(`Постер сохранён: ${fileName}`, "success");
+    } catch (err) {
+      uiStore.pushToast(`Не удалось создать постер: ${err}`, "error");
+    }
+  }
+
   async function openInYandexNavigator() {
     if (!spring) return;
     const url = `https://yandex.ru/maps/?pt=${spring.lon.toFixed(6)},${spring.lat.toFixed(6)}&z=15&l=map`;
@@ -230,6 +242,33 @@
             <span>Фотографии пока не добавлены</span>
           </div>
         {/if}
+
+        <button
+          type="button"
+          class="hero-fav"
+          class:active={springsStore.isFavorite(spring.id)}
+          aria-label={springsStore.isFavorite(spring.id) ? "Убрать из избранного" : "Добавить в избранное"}
+          title={springsStore.isFavorite(spring.id) ? "Убрать из избранного" : "Добавить в избранное"}
+          onclick={() => {
+            if (!spring) return;
+            const added = springsStore.toggleFavorite(spring.id);
+            uiStore.pushToast(
+              added ? "Добавлено в избранное" : "Убрано из избранного",
+              added ? "success" : "info"
+            );
+          }}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill={springsStore.isFavorite(spring.id) ? "currentColor" : "none"}
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+          </svg>
+        </button>
 
         <button
           type="button"
@@ -492,8 +531,11 @@
         <button type="button" class="btn-secondary" onclick={shareSpring}>
           Поделиться
         </button>
+        <button type="button" class="btn-secondary" title="Сохранить карточку-постер PNG" onclick={exportPoster}>
+          Постер PNG
+        </button>
         <button type="button" class="btn-secondary" onclick={() => window.print()}>
-          Печать / PDF
+          PDF
         </button>
         <button type="button" class="btn-primary" onclick={openInYandexNavigator}>
           Навигатор
@@ -636,6 +678,36 @@
     gap: 8px;
     color: rgba(255, 255, 255, 0.92);
     font-size: 12.5px;
+  }
+
+  .hero-fav {
+    position: absolute;
+    top: 10px;
+    right: 50px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(15, 23, 42, 0.56);
+    color: #ffffff;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+  }
+
+  .hero-fav:hover {
+    background: rgba(15, 23, 42, 0.78);
+  }
+
+  .hero-fav:active {
+    transform: scale(0.92);
+  }
+
+  .hero-fav.active {
+    color: #f59e0b;
+    background: rgba(15, 23, 42, 0.76);
   }
 
   .hero-close {

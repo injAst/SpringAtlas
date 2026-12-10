@@ -1,5 +1,6 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { adminStore } from "../stores/admin.svelte";
   import type { AppStatsDto } from "../stores/api";
   import { uiStore } from "../stores/ui.svelte";
   import {
@@ -17,6 +18,23 @@
   let checking = $state(false);
   let updateResult = $state<UpdateCheckResult | null>(null);
   let updateError = $state("");
+  let verTapCount = 0;
+  let verTapTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function handleVersionTap() {
+    if (adminStore.authenticated) return;
+    verTapCount++;
+    if (verTapTimer) clearTimeout(verTapTimer);
+    verTapTimer = setTimeout(() => {
+      verTapCount = 0;
+    }, 2500);
+    if (verTapCount >= 5) {
+      verTapCount = 0;
+      if (verTapTimer) clearTimeout(verTapTimer);
+      uiStore.aboutOpen = false;
+      adminStore.openLoginModal();
+    }
+  }
 
   async function handleCheckUpdates() {
     checking = true;
@@ -54,7 +72,11 @@
           </span>
           <div>
             <h3>SpringAtlas</h3>
-            <span class="ver">Версия {stats?.app_version ?? "1.0.0"} · Схема БД v{stats?.schema_version ?? 1}</span>
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <span class="ver" style="user-select: none;" onclick={handleVersionTap}>
+              Версия {stats?.app_version ?? "1.0.0"} · Схема БД v{stats?.schema_version ?? 1}
+            </span>
           </div>
         </div>
         <button type="button" class="close-btn" aria-label="Закрыть" onclick={() => (uiStore.aboutOpen = false)}>

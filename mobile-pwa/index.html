@@ -49,6 +49,9 @@
           </button>
         </div>
 
+        <!-- Быстрые подсказки поиска и популярные теги -->
+        <div id="searchHints" class="search-hints hidden" role="listbox" aria-label="Подсказки поиска"></div>
+
         <div class="layers-row">
           <div class="layer-pills" role="group" aria-label="Слой карты">
             <button type="button" data-basemap="osm" class="active">Схема</button>
@@ -65,6 +68,13 @@
 
       <!-- Плавающие кнопки управления картой справа -->
       <div class="map-fabs">
+        <button type="button" id="compassBtn" class="fab compass-fab compass-hidden" title="Вернуть на север" aria-label="Компас (север)">
+          <svg class="compass-needle" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="12,3 15.5,12 12,10.5 8.5,12" fill="#ef4444" />
+            <polygon points="12,21 15.5,12 12,13.5 8.5,12" fill="currentColor" opacity="0.5" />
+            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+          </svg>
+        </button>
         <button type="button" id="gpsLocateBtn" class="fab" title="Моё местоположение" aria-label="Моё местоположение">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
             <circle cx="12" cy="12" r="3" />
@@ -129,11 +139,19 @@
       <section id="listView" class="drawer-view list-panel hidden" aria-label="Список родников">
         <div class="view-head">
           <h2>Родники <span id="listCount" class="count-num">0</span></h2>
-          <select id="sortSelect" aria-label="Сортировка">
-            <option value="name">По алфавиту</option>
-            <option value="nearest">Ближайшие</option>
-            <option value="measurements">По замерам</option>
-          </select>
+          <div class="head-actions">
+            <button type="button" id="favFilterBtn" class="fav-toggle-btn" title="Только избранные" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+              </svg>
+              <span>Избранные</span>
+            </button>
+            <select id="sortSelect" aria-label="Сортировка">
+              <option value="name">По алфавиту</option>
+              <option value="nearest">Ближайшие</option>
+              <option value="measurements">По замерам</option>
+            </select>
+          </div>
         </div>
         <div class="filters-row">
           <select id="fFilterDistrict"><option value="">Все районы</option></select>
@@ -154,10 +172,10 @@
         <div id="springList" class="spring-list"></div>
       </section>
 
-      <!-- Экран: Добавить родник (только для администратора) -->
-      <section id="addView" class="drawer-view modal-drawer hidden" aria-label="Добавить родник">
+      <!-- Экран: Добавить / редактировать родник (только для администратора) -->
+      <section id="addView" class="drawer-view modal-drawer hidden" aria-label="Форма родника">
         <div class="view-head">
-          <h2>Новый родник</h2>
+          <h2 id="addViewTitle">Новый родник</h2>
           <div class="head-actions">
             <button type="button" id="resetAddBtn" class="btn-ghost">Сбросить</button>
             <button type="button" class="close-drawer-btn desktop-only" data-close-drawer aria-label="Закрыть">×</button>
@@ -270,7 +288,7 @@
             <div id="aMeasList" class="meas-list"></div>
           </div>
 
-          <button type="submit" class="btn-solid full-btn">Сохранить родник</button>
+          <button type="submit" id="addSubmitBtn" class="btn-solid full-btn">Сохранить родник</button>
         </form>
       </section>
 
@@ -347,14 +365,15 @@
               <span class="chev">›</span>
             </button>
 
-            <button type="button" id="openAdminLoginBtn" class="menu-row reader-only">
+            <button type="button" id="showOnboardingBtn" class="menu-row">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="16" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12.01" y2="8" />
               </svg>
               <div class="menu-row-text">
-                <strong>Войти как администратор</strong>
-                <span>Добавление родников, фото и выгрузка .sapx</span>
+                <strong>Краткий обзор возможностей</strong>
+                <span>Показать стартовые карточки (Карта, ПДК, Офлайн)</span>
               </div>
               <span class="chev">›</span>
             </button>
@@ -384,8 +403,8 @@
             </button>
           </div>
 
-          <p class="about-foot">
-            SpringAtlas v2.0.2 · Автономный каталог родников (IndexedDB + кэш тайлов, формат .sapx).
+          <p id="aboutVersionFoot" class="about-foot">
+            SpringAtlas v2.1.0 · Автономный каталог родников (IndexedDB + кэш тайлов, формат .sapx).
           </p>
         </div>
       </section>
@@ -409,10 +428,93 @@
         </div>
       </div>
 
-      <!-- Лайтбокс фото -->
-      <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
-        <button type="button" id="lbClose" class="lb-close" aria-label="Закрыть">×</button>
-        <img id="lbImg" alt="" />
+      <!-- Онбординг при первом запуске (3 свайп-карточки) -->
+      <div id="onboardingModal" class="onb-backdrop hidden" role="dialog" aria-modal="true" aria-label="Знакомство с SpringAtlas">
+        <div class="onb-card">
+          <div class="onb-top">
+            <span class="onb-brand">SpringAtlas</span>
+            <button type="button" id="onbSkipBtn" class="btn-ghost btn-sm">Пропустить</button>
+          </div>
+          <div id="onbViewport" class="onb-viewport">
+            <div id="onbTrack" class="onb-track">
+              <article class="onb-slide">
+                <div class="onb-icon">
+                  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+                    <line x1="8" y1="2" x2="8" y2="18" />
+                    <line x1="16" y1="6" x2="16" y2="22" />
+                  </svg>
+                </div>
+                <h3>Интерактивная карта</h3>
+                <p>Переключайте схему, топокарту и спутник, сохраняйте родники в Избранное и открывайте маршрут в любимом навигаторе.</p>
+              </article>
+              <article class="onb-slide">
+                <div class="onb-icon warn">
+                  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2.5C12 2.5 5 10.2 5 14.8a7 7 0 0 0 14 0C19 10.2 12 2.5 12 2.5z" />
+                    <path d="M9.5 14.5l1.8 1.8 3.5-3.8" />
+                  </svg>
+                </div>
+                <h3>Контроль качества (ПДК)</h3>
+                <p>Изучайте температуру, pH, дебит и нитраты с проверкой норм СанПиН. Используйте быстрый фильтр «&gt; ПДК» под строкой поиска.</p>
+              </article>
+              <article class="onb-slide">
+                <div class="onb-icon accent">
+                  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                </div>
+                <h3>Работа полностью офлайн</h3>
+                <p>База родников, фотографии и просмотренные тайлы карты хранятся на устройстве. Обновляйте каталог в одно касание через .sapx.</p>
+              </article>
+            </div>
+          </div>
+          <div class="onb-dots" id="onbDots">
+            <button type="button" class="onb-dot active" data-slide="0" aria-label="Слайд 1"></button>
+            <button type="button" class="onb-dot" data-slide="1" aria-label="Слайд 2"></button>
+            <button type="button" class="onb-dot" data-slide="2" aria-label="Слайд 3"></button>
+          </div>
+          <button type="button" id="onbNextBtn" class="btn-solid full-btn">Далее</button>
+        </div>
+      </div>
+
+      <!-- Скрытый input для быстрого добавления фото из паспорта -->
+      <input id="quickPhotoInput" type="file" accept="image/*" capture="environment" multiple class="hidden" />
+
+      <!-- Лайтбокс фотогалереи (свайп, pinch-to-zoom, Было/Стало) -->
+      <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Фотогалерея">
+        <div class="lb-topbar">
+          <span id="lbCounter" class="lb-counter">1 / 1</span>
+          <div class="lb-top-actions">
+            <button type="button" id="lbCompareBtn" class="lb-pill hidden">Было / Стало</button>
+            <button type="button" id="lbClose" class="lb-close" aria-label="Закрыть">×</button>
+          </div>
+        </div>
+
+        <div id="lbStage" class="lb-stage">
+          <button type="button" id="lbPrev" class="lb-nav lb-prev hidden" aria-label="Предыдущее фото">‹</button>
+          <img id="lbImg" alt="" draggable="false" />
+          <button type="button" id="lbNext" class="lb-nav lb-next hidden" aria-label="Следующее фото">›</button>
+        </div>
+
+        <div id="lbCompareWrap" class="lb-compare-wrap hidden">
+          <div id="lbCompareBox" class="lb-compare-box" style="--cmp: 50%">
+            <img id="lbCmpAfter" class="lb-cmp-img" alt="Стало" draggable="false" />
+            <img id="lbCmpBefore" class="lb-cmp-img lb-cmp-before" alt="Было" draggable="false" />
+            <div class="lb-cmp-divider">
+              <div class="lb-cmp-knob">⇄</div>
+            </div>
+            <span class="lb-cmp-tag lb-cmp-tag-l">Было</span>
+            <span class="lb-cmp-tag lb-cmp-tag-r">Стало</span>
+          </div>
+          <div id="lbCmpPickers" class="lb-cmp-pickers hidden">
+            <select id="lbCmpBeforeSel" aria-label="Фото Было"></select>
+            <select id="lbCmpAfterSel" aria-label="Фото Стало"></select>
+          </div>
+        </div>
+
         <p id="lbCaption" class="lb-caption"></p>
       </div>
 
